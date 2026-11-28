@@ -112,25 +112,42 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
                   type="text"
                   value={agentValue}
                   onChange={(e) => setAgentValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleAssignAgent();
+                    }
+                  }}
                   placeholder="Agent name..."
                   className="agent-input"
                   autoFocus
                 />
                 <button
                   className="btn-confirm"
-                  onClick={(e) => {
+                  onMouseDown={(e) => {
+                    e.preventDefault();
                     e.stopPropagation();
                     handleAssignAgent();
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
                   }}
                 >
                   ✓
                 </button>
                 <button
                   className="btn-cancel"
-                  onClick={(e) => {
+                  onMouseDown={(e) => {
+                    e.preventDefault();
                     e.stopPropagation();
                     setShowAgentInput(false);
                     setAgentValue(story.agent || '');
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
                   }}
                 >
                   ✕
