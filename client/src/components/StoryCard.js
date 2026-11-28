@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import AgentCommandModal from './AgentCommandModal';
 import './StoryCard.css';
 
 function StoryCard({ story, onUpdateStory, onDeleteStory }) {
@@ -16,7 +15,6 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
 
   const [showAgentInput, setShowAgentInput] = useState(false);
   const [agentValue, setAgentValue] = useState(story.agent || '');
-  const [showCommandModal, setShowCommandModal] = useState(false);
 
   const handleAssignAgent = () => {
     if (agentValue.trim()) {
@@ -166,30 +164,17 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
           </div>
 
           {story.agent && (
-            <>
-              <button
-                className="btn-command"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setShowCommandModal(true);
-                }}
-                title="Show command to run in Claude Code"
-              >
-                🚀
-              </button>
-              <button
-                className="btn-start-session"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  handleStartSession();
-                }}
-                title="Start session in Claude Code"
-              >
-                ▶ Start
-              </button>
-            </>
+            <button
+              className="btn-start-session"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                handleStartSession();
+              }}
+              title="Start session in Claude Code"
+            >
+              ▶ Start
+            </button>
           )}
 
           {story.prLink && (
@@ -209,13 +194,6 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
           />
         )}
       </div>
-
-      {showCommandModal && (
-        <AgentCommandModal
-          story={story}
-          onClose={() => setShowCommandModal(false)}
-        />
-      )}
     </>
   );
 }

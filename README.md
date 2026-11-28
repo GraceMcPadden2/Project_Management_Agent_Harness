@@ -6,7 +6,7 @@ A lightweight, beautiful Kanban-style project manager for assigning work to AI a
 
 - 🎯 **Kanban Board** - Drag stories across Backlog → In Progress → Done
 - 👤 **Agent Assignment** - Assign stories to AI agents
-- 🚀 **Command Generator** - Automatic CLI commands for agents to run
+- ▶️ **One-Click Launcher** - Automatically start Claude Code sessions for agents
 - 📊 **Real-time Progress** - See live updates as agents work
 - 💾 **File-Based Storage** - No database needed, stories.json is your source of truth
 - 🎨 **Beautiful Dark UI** - Modern, responsive design
@@ -60,19 +60,16 @@ Click **+ New Story** and fill in:
 
 Click **+ Assign agent** on the story card and type the agent name (e.g., `claude-auth-agent`).
 
-Once assigned, a **🚀 button** appears.
+Once assigned, a **▶ Start** button appears.
 
-### 3. Generate Agent Command
+### 3. Start Agent Session
 
-Click the **🚀 button** to open the command generator modal showing:
+Click the **▶ Start** button to automatically launch a Claude Code session in the background. The session will:
+- Run with the story ID and task title pre-configured
+- Be ready for the agent to begin work
+- Have instructions to report back when complete
 
-```bash
-npx claude-code --story-id="<id>" --task="<title>"
-```
-
-Copy and paste this into a Claude Code session. The agent will have:
-- Story ID and description
-- Instructions to report back when complete
+The command being run: `npx claude-code --story-id="<id>" --task="<title>"`
 
 ### 4. Agent Reports Completion
 
@@ -152,6 +149,26 @@ curl -X POST http://localhost:3001/api/stories/{id}/progress \
 - `percentComplete`: 0-100 (optional, overrides default)
 - `notes`: Text update from agent
 - `prLink`: GitHub PR URL
+
+### POST /api/stories/:id/start-session
+
+Start a Claude Code session for a story with an assigned agent.
+
+```bash
+curl -X POST http://localhost:3001/api/stories/{id}/start-session
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Started Claude Code session for \"Story Title\""
+}
+```
+
+**Requirements:**
+- Story must have an agent assigned
+- Spawns background process: `npx claude-code --story-id=<id> --task=<title>`
 
 ### DELETE /api/stories/:id
 
