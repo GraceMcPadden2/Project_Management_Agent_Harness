@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import './StoryCard.css';
@@ -13,8 +13,10 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
     opacity: isDragging ? 0.5 : 1,
   };
 
+  const dragStartRef = useRef(false);
   const [showAgentInput, setShowAgentInput] = useState(false);
   const [agentValue, setAgentValue] = useState(story.agent || '');
+  const [showDetail, setShowDetail] = useState(false);
 
   const handleAssignAgent = () => {
     if (agentValue.trim()) {
@@ -66,8 +68,17 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
         className={`story-card ${isDragging ? 'dragging' : ''}`}
         {...attributes}
         {...listeners}
+        onPointerDown={() => { dragStartRef.current = true; }}
+        onPointerMove={() => { dragStartRef.current = false; }}
+        onPointerUp={() => {
+          if (dragStartRef.current && !isDragging) {
+            setShowDetail(true);
+          }
+          dragStartRef.current = false;
+        }}
       >
-        <div className="card-header">
+        <div style={{ cursor: 'pointer' }}>
+          <div className="card-header">
           <h3>{story.title}</h3>
           <button
             className="btn-delete"
@@ -197,7 +208,49 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
             onClick={(e) => e.select()}
           />
         )}
+        </div>
       </div>
+
+      {showDetail && (
+        <div className="modal-overlay" onClick={() => setShowDetail(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>{story.title}</h2>
+              <button className="btn-close" onClick={() => setShowDetail(false)}>×</button>
+            </div>
+            <div className="modal-body">
+              {story.description && (
+                <div className="detail-section">
+                  <strong>Description:</strong>
+                  <p>{story.description}</p>
+                </div>
+              )}
+              <div className="detail-section">
+                <strong>Status:</strong> {story.status || 'backlog'}
+              </div>
+              <div className="detail-section">
+                <strong>Progress:</strong> {story.percentComplete || (story.status === 'done' ? 100 : story.status === 'in-progress' ? 60 : 20)}%
+              </div>
+              {story.agent && (
+                <div className="detail-section">
+                  <strong>Agent:</strong> {story.agent}
+                </div>
+              )}
+              {story.notes && (
+                <div className="detail-section">
+                  <strong>Notes:</strong>
+                  <p>{story.notes}</p>
+                </div>
+              )}
+              {story.prLink && (
+                <div className="detail-section">
+                  <strong>PR:</strong> <a href={story.prLink} target="_blank" rel="noopener noreferrer">{story.prLink}</a>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
