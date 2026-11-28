@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import AgentCommandModal from './AgentCommandModal';
 import './StoryCard.css';
 
 function StoryCard({ story, onUpdateStory, onDeleteStory }) {
@@ -16,7 +15,6 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
 
   const [showAgentInput, setShowAgentInput] = useState(false);
   const [agentValue, setAgentValue] = useState(story.agent || '');
-  const [showCommandModal, setShowCommandModal] = useState(false);
 
   const handleAssignAgent = () => {
     if (agentValue.trim()) {
@@ -26,21 +24,25 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
   };
 
   const handleStartSession = async () => {
-    const command = `npx claude-code --story-id="${story.id}" --task="${story.title}"`;
-
-    // Copy command to clipboard
     try {
-      await navigator.clipboard.writeText(command);
-      console.log('Command copied to clipboard');
-    } catch (err) {
-      console.error('Failed to copy:', err);
+      const response = await fetch(
+        `http://localhost:3001/api/stories/${story.id}/start-session`,
+        { method: 'POST' }
+      );
+
+      if (response.ok) {
+        console.log('Claude Code session started');
+        // Trigger an immediate refresh to show the updated status
+        await new Promise(resolve => setTimeout(resolve, 500));
+        // The backend already updated the story status
+      } else {
+        const error = await response.json();
+        alert(`Error: ${error.error}`);
+      }
+    } catch (error) {
+      console.error('Failed to start session:', error);
+      alert('Failed to start Claude Code session');
     }
-
-    // Move story to in-progress when starting
-    onUpdateStory(story.id, { status: 'in-progress' });
-
-    // Show the modal with instructions
-    setShowCommandModal(true);
   };
 
   const getProgressWidth = () => {
@@ -166,30 +168,17 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
           </div>
 
           {story.agent && (
-            <>
-              <button
-                className="btn-command"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setShowCommandModal(true);
-                }}
-                title="View full command and instructions"
-              >
-                🚀
-              </button>
-              <button
-                className="btn-start-session"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  handleStartSession();
-                }}
-                title="Copy command and move to in-progress"
-              >
-                ▶ Start
-              </button>
-            </>
+            <button
+              className="btn-start-session"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                handleStartSession();
+              }}
+              title="Start Claude Code session"
+            >
+              ▶ Start
+            </button>
           )}
 
           {story.prLink && (
@@ -209,13 +198,6 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
           />
         )}
       </div>
-
-      {showCommandModal && (
-        <AgentCommandModal
-          story={story}
-          onClose={() => setShowCommandModal(false)}
-        />
-      )}
     </>
   );
 }

@@ -3,7 +3,7 @@ const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
 const { v4: uuidv4 } = require('uuid');
-const { spawn } = require('child_process');
+const { exec } = require('child_process');
 
 const app = express();
 const PORT = 3001;
@@ -142,13 +142,24 @@ app.post('/api/stories/:id/start-session', (req, res) => {
       return res.status(400).json({ error: 'Story must have an agent assigned' });
     }
 
-    const command = `npx claude-code --story-id="${id}" --task="${story.title}"`;
+    const title = story.title.replace(/"/g, '\\"');
+    const command = `npx claude-code --story-id="${id}" --task="${title}"`;
 
-    // Spawn the Claude Code process (non-blocking, doesn't wait for completion)
-    spawn('bash', ['-c', command], {
-      detached: true,
-      stdio: 'ignore',
-    }).unref();
+    // Launch Claude Code - keep attached so it properly appears
+    exec(command, {
+      shell: '/bin/bash',
+      detached: false,
+    }, (error, stdout, stderr) => {
+      if (error) {
+        console.error('Claude Code launch error:', error.message);
+      }
+    });
+
+    // Update story to in-progress immediately
+    const updated = stories.map((s) =>
+      s.id === id ? { ...s, status: 'in-progress', updatedAt: new Date().toISOString() } : s
+    );
+    fs.writeFileSync(storiesFile, JSON.stringify(updated, null, 2));
 
     res.json({ success: true, message: `Started Claude Code session for "${story.title}"` });
   } catch (error) {
