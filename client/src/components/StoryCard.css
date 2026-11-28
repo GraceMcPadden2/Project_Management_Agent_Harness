@@ -3,7 +3,7 @@
   border: 1px solid rgba(226, 232, 240, 0.1);
   border-radius: 0.75rem;
   padding: 1.25rem;
-  cursor: grab;
+  cursor: pointer;
   transition: all 0.2s;
   animation: slideIn 0.2s ease;
 }
@@ -25,10 +25,6 @@
   transform: translateY(-2px);
 }
 
-.story-card.dragging {
-  cursor: grabbing;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
-}
 
 .card-header {
   display: flex;

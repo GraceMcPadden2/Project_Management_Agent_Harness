@@ -1,19 +1,7 @@
-import React, { useState, useRef } from 'react';
-import { useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
+import React, { useState } from 'react';
 import './StoryCard.css';
 
 function StoryCard({ story, onUpdateStory, onDeleteStory }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({
-    id: story.id,
-  });
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    opacity: isDragging ? 0.5 : 1,
-  };
-
-  const dragStartRef = useRef(false);
   const [showAgentInput, setShowAgentInput] = useState(false);
   const [agentValue, setAgentValue] = useState(story.agent || '');
   const [showDetail, setShowDetail] = useState(false);
@@ -63,21 +51,11 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
   return (
     <>
       <div
-        ref={setNodeRef}
-        style={style}
-        className={`story-card ${isDragging ? 'dragging' : ''}`}
-        {...attributes}
-        {...listeners}
-        onPointerDown={() => { dragStartRef.current = true; }}
-        onPointerMove={() => { dragStartRef.current = false; }}
-        onPointerUp={() => {
-          if (dragStartRef.current && !isDragging) {
-            setShowDetail(true);
-          }
-          dragStartRef.current = false;
-        }}
+        className="story-card"
+        onClick={() => setShowDetail(true)}
+        style={{ cursor: 'pointer' }}
       >
-        <div style={{ cursor: 'pointer' }}>
+        <div>
           <div className="card-header">
           <h3>{story.title}</h3>
           <button
