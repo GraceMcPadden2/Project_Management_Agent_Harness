@@ -351,3 +351,52 @@
 .detail-section a:hover {
   text-decoration: underline;
 }
+
+.progress-display {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.progress-bar-detail {
+  flex: 1;
+  height: 8px;
+  background: rgba(15, 23, 42, 0.5);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.progress-fill-detail {
+  height: 100%;
+  transition: width 0.3s ease;
+  border-radius: 4px;
+}
+
+.progress-text {
+  min-width: 45px;
+  text-align: right;
+  color: #94a3b8;
+  font-size: 0.875rem;
+}
+
+.logs-section {
+  background: rgba(15, 23, 42, 0.5);
+  padding: 1rem;
+  border-left: 3px solid #f59e0b;
+  border-radius: 0.375rem;
+}
+
+.logs-content {
+  background: rgba(10, 10, 15, 0.8);
+  padding: 0.75rem;
+  border-radius: 0.375rem;
+  font-family: 'Monaco', 'Courier New', monospace;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: #cbd5e1;
+  max-height: 300px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

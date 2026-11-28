@@ -88,10 +88,24 @@ curl -X POST http://localhost:3001/api/stories/{story-id}/progress \
 ### 5. Track Progress in Real-Time
 
 The dashboard polls every 2 seconds and shows:
-- Progress bar (animated)
-- Status label (20% · backlog, 60% · in-progress, 100% · done)
-- Notes from the agent
+- Animated progress bar with percentage
+- Status label (backlog, in-progress, done)
+- Notes/logs from the agent
 - PR link (clickable when available)
+- Last updated timestamp
+
+**To send progress updates with logs:**
+```bash
+curl -X POST http://localhost:3001/api/stories/{story-id}/progress \
+  -H "Content-Type: application/json" \
+  -d '{
+    "status": "in-progress",
+    "percentComplete": 35,
+    "notes": "✓ Set up environment\n✓ Created configuration\n⟳ Implementing core features..."
+  }'
+```
+
+The notes will display in the detail modal in a monospace font, showing logs from your agent.
 
 ## API Reference
 

@@ -207,7 +207,19 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
                 <strong>Status:</strong> {story.status || 'backlog'}
               </div>
               <div className="detail-section">
-                <strong>Progress:</strong> {story.percentComplete || (story.status === 'done' ? 100 : story.status === 'in-progress' ? 60 : 20)}%
+                <strong>Progress:</strong>
+                <div className="progress-display">
+                  <div className="progress-bar-detail">
+                    <div
+                      className="progress-fill-detail"
+                      style={{
+                        width: `${story.percentComplete || (story.status === 'done' ? 100 : story.status === 'in-progress' ? 60 : 20)}%`,
+                        background: story.status === 'done' ? '#10b981' : story.status === 'in-progress' ? '#f59e0b' : '#64748b',
+                      }}
+                    />
+                  </div>
+                  <span className="progress-text">{story.percentComplete || (story.status === 'done' ? 100 : story.status === 'in-progress' ? 60 : 20)}%</span>
+                </div>
               </div>
               {story.agent && (
                 <div className="detail-section">
@@ -215,9 +227,15 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
                 </div>
               )}
               {story.notes && (
+                <div className="detail-section logs-section">
+                  <strong>📝 Logs & Updates:</strong>
+                  <div className="logs-content">{story.notes}</div>
+                </div>
+              )}
+              {story.updatedAt && (
                 <div className="detail-section">
-                  <strong>Notes:</strong>
-                  <p>{story.notes}</p>
+                  <strong>Last Updated:</strong>
+                  <p>{new Date(story.updatedAt).toLocaleString()}</p>
                 </div>
               )}
               {story.prLink && (
