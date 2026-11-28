@@ -1,11 +1,9 @@
 import React from 'react';
 import {
   DndContext,
-  DragEndEvent,
   closestCorners,
 } from '@dnd-kit/core';
 import {
-  arrayMove,
   SortableContext,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';

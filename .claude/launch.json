@@ -1,0 +1,20 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "harness-server",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "cwd": "/Users/grace/Harness/server",
+      "port": 3001
+    },
+    {
+      "name": "harness-client",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["start"],
+      "cwd": "/Users/grace/Harness/client",
+      "port": 3000,
+      "url": "http://localhost:3000"
+    }
+  ]
+}

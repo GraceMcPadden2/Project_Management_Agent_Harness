@@ -9,7 +9,7 @@ function App() {
   const [showNewStory, setShowNewStory] = useState(false);
   const [newStoryForm, setNewStoryForm] = useState({ title: '', description: '' });
 
-  const API_URL = 'http://localhost:3001/api';
+  const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001/api';
 
   useEffect(() => {
     fetchStories();

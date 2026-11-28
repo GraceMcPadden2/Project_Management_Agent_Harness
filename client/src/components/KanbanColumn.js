@@ -1,6 +1,6 @@
 import React from 'react';
+import { useDroppable } from '@dnd-kit/core';
 import {
-  useDroppable,
   SortableContext,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
