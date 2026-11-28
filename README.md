@@ -5,10 +5,9 @@ A lightweight, beautiful Kanban-style project manager for assigning work to AI a
 ## Features
 
 - 🎯 **Kanban Board** - Drag stories across Backlog → In Progress → Done
-- 👤 **Agent Assignment** - Assign stories to AI agents  
-- 🚀 **Easy Session Launch** - One-click copy command + auto-move to in-progress
-- 📋 **Full Instructions** - View complete command and instructions before starting
-- 📊 **Real-time Progress** - Auto-updates when agents report completion
+- 👤 **Agent Assignment** - Assign stories to AI agents
+- ▶️ **One-Click Launch** - Start Claude Code sessions directly from Harness
+- 📊 **Auto-Progression** - Stories move to Done when agents report completion
 - 💾 **File-Based Storage** - No database needed, stories.json is your source of truth
 - 🎨 **Beautiful Dark UI** - Modern, responsive design
 
@@ -61,24 +60,16 @@ Click **+ New Story** and fill in:
 
 Click **+ Assign agent** on the story card and type the agent name (e.g., `claude-auth-agent`).
 
-Once assigned, two buttons appear:
-- **🚀** - View full command and instructions
-- **▶ Start** - Copy command and move to in-progress
+Once assigned, a **▶ Start** button appears.
 
 ### 3. Start Agent Session
 
-**Option A: Quick Start**
-Click the **▶ Start** button to:
-1. Automatically copy the command to your clipboard
-2. Move the story to "In Progress" 
-3. See the full command and instructions in a modal
+Click the **▶ Start** button to automatically launch a Claude Code session with:
+- Story ID passed as `--story-id`
+- Task title passed as `--task`
+- Story automatically moves to "In Progress"
 
-**Option B: View Instructions First**
-Click the **🚀** button to view the full command and instructions without moving the story.
-
-Command format: `npx claude-code --story-id="<id>" --task="<title>"`
-
-Then paste the command in a Claude Code terminal to start the agent session.
+The agent session will start in Claude Code with all needed information.
 
 ### 4. Agent Reports Completion
 
