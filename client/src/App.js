@@ -13,7 +13,12 @@ function App() {
 
   useEffect(() => {
     fetchStories();
-    const interval = setInterval(fetchStories, 2000);
+    // Only poll if no input field is focused
+    const interval = setInterval(() => {
+      if (document.activeElement?.className !== 'agent-input') {
+        fetchStories();
+      }
+    }, 2000);
     return () => clearInterval(interval);
   }, []);
 

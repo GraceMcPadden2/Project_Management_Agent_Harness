@@ -82,11 +82,20 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
         </div>
 
         <div className="card-footer">
-          <div className="agent-section">
+          <div className="agent-section" onClick={(e) => e.stopPropagation()}>
             {!showAgentInput ? (
               <div
                 className="agent-display"
-                onClick={() => setShowAgentInput(true)}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setShowAgentInput(true);
+                }}
+                onTouchStart={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setShowAgentInput(true);
+                }}
               >
                 {story.agent ? (
                   <>
@@ -107,12 +116,19 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
                   className="agent-input"
                   autoFocus
                 />
-                <button className="btn-confirm" onClick={handleAssignAgent}>
+                <button
+                  className="btn-confirm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleAssignAgent();
+                  }}
+                >
                   ✓
                 </button>
                 <button
                   className="btn-cancel"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation();
                     setShowAgentInput(false);
                     setAgentValue(story.agent || '');
                   }}
