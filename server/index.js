@@ -91,6 +91,40 @@ app.delete('/api/stories/:id', (req, res) => {
   }
 });
 
+// Update story progress (for agents to report back)
+app.post('/api/stories/:id/progress', (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, notes, prLink, percentComplete } = req.body;
+    const data = fs.readFileSync(storiesFile, 'utf8');
+    let stories = JSON.parse(data);
+
+    stories = stories.map((story) => {
+      if (story.id === id) {
+        const updates = { updatedAt: new Date().toISOString() };
+        if (status) updates.status = status;
+        if (notes !== undefined) updates.notes = notes;
+        if (prLink) updates.prLink = prLink;
+        if (percentComplete !== undefined) updates.percentComplete = percentComplete;
+        if (status === 'in-progress' && !story.startedAt) {
+          updates.startedAt = new Date().toISOString();
+        }
+        if (status === 'done' && !story.completedAt) {
+          updates.completedAt = new Date().toISOString();
+        }
+        return { ...story, ...updates };
+      }
+      return story;
+    });
+
+    fs.writeFileSync(storiesFile, JSON.stringify(stories, null, 2));
+    const updated = stories.find((s) => s.id === id);
+    res.json(updated);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to update progress' });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`Harness server running on http://localhost:${PORT}`);
 });
