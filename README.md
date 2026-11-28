@@ -5,9 +5,10 @@ A lightweight, beautiful Kanban-style project manager for assigning work to AI a
 ## Features
 
 - 🎯 **Kanban Board** - Drag stories across Backlog → In Progress → Done
-- 👤 **Agent Assignment** - Assign stories to AI agents
-- ▶️ **One-Click Launcher** - Automatically start Claude Code sessions for agents
-- 📊 **Real-time Progress** - See live updates as agents work
+- 👤 **Agent Assignment** - Assign stories to AI agents  
+- 🚀 **Easy Session Launch** - One-click copy command + auto-move to in-progress
+- 📋 **Full Instructions** - View complete command and instructions before starting
+- 📊 **Real-time Progress** - Auto-updates when agents report completion
 - 💾 **File-Based Storage** - No database needed, stories.json is your source of truth
 - 🎨 **Beautiful Dark UI** - Modern, responsive design
 
@@ -60,16 +61,24 @@ Click **+ New Story** and fill in:
 
 Click **+ Assign agent** on the story card and type the agent name (e.g., `claude-auth-agent`).
 
-Once assigned, a **▶ Start** button appears.
+Once assigned, two buttons appear:
+- **🚀** - View full command and instructions
+- **▶ Start** - Copy command and move to in-progress
 
 ### 3. Start Agent Session
 
-Click the **▶ Start** button to automatically launch a Claude Code session in the background. The session will:
-- Run with the story ID and task title pre-configured
-- Be ready for the agent to begin work
-- Have instructions to report back when complete
+**Option A: Quick Start**
+Click the **▶ Start** button to:
+1. Automatically copy the command to your clipboard
+2. Move the story to "In Progress" 
+3. See the full command and instructions in a modal
 
-The command being run: `npx claude-code --story-id="<id>" --task="<title>"`
+**Option B: View Instructions First**
+Click the **🚀** button to view the full command and instructions without moving the story.
+
+Command format: `npx claude-code --story-id="<id>" --task="<title>"`
+
+Then paste the command in a Claude Code terminal to start the agent session.
 
 ### 4. Agent Reports Completion
 
