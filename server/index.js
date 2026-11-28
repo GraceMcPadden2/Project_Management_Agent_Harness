@@ -3,6 +3,7 @@ const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
 const { v4: uuidv4 } = require('uuid');
+const { spawn } = require('child_process');
 
 const app = express();
 const PORT = 3001;
@@ -122,6 +123,36 @@ app.post('/api/stories/:id/progress', (req, res) => {
     res.json(updated);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update progress' });
+  }
+});
+
+// Start a Claude Code session for a story
+app.post('/api/stories/:id/start-session', (req, res) => {
+  try {
+    const { id } = req.params;
+    const data = fs.readFileSync(storiesFile, 'utf8');
+    const stories = JSON.parse(data);
+    const story = stories.find((s) => s.id === id);
+
+    if (!story) {
+      return res.status(404).json({ error: 'Story not found' });
+    }
+
+    if (!story.agent) {
+      return res.status(400).json({ error: 'Story must have an agent assigned' });
+    }
+
+    const command = `npx claude-code --story-id="${id}" --task="${story.title}"`;
+
+    // Spawn the Claude Code process (non-blocking, doesn't wait for completion)
+    spawn('bash', ['-c', command], {
+      detached: true,
+      stdio: 'ignore',
+    }).unref();
+
+    res.json({ success: true, message: `Started Claude Code session for "${story.title}"` });
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to start session', details: error.message });
   }
 });
 

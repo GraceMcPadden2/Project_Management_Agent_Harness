@@ -25,6 +25,24 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
     }
   };
 
+  const handleStartSession = async () => {
+    try {
+      const response = await fetch(
+        `http://localhost:3001/api/stories/${story.id}/start-session`,
+        { method: 'POST' }
+      );
+      if (response.ok) {
+        console.log('Claude Code session started');
+      } else {
+        const error = await response.json();
+        alert(`Error: ${error.error}`);
+      }
+    } catch (error) {
+      console.error('Failed to start session:', error);
+      alert('Failed to start Claude Code session');
+    }
+  };
+
   const getProgressWidth = () => {
     if (story.percentComplete !== undefined) return story.percentComplete;
     if (story.status === 'backlog') return 20;
@@ -148,17 +166,30 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
           </div>
 
           {story.agent && (
-            <button
-              className="btn-command"
-              onPointerDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setShowCommandModal(true);
-              }}
-              title="Show command to run in Claude Code"
-            >
-              🚀
-            </button>
+            <>
+              <button
+                className="btn-command"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setShowCommandModal(true);
+                }}
+                title="Show command to run in Claude Code"
+              >
+                🚀
+              </button>
+              <button
+                className="btn-start-session"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleStartSession();
+                }}
+                title="Start session in Claude Code"
+              >
+                ▶ Start
+              </button>
+            </>
           )}
 
           {story.prLink && (
