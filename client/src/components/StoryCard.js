@@ -51,7 +51,11 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
           <h3>{story.title}</h3>
           <button
             className="btn-delete"
-            onClick={() => onDeleteStory(story.id)}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onDeleteStory(story.id);
+            }}
             title="Delete story"
           >
             ×
@@ -86,12 +90,7 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
             {!showAgentInput ? (
               <div
                 className="agent-display"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setShowAgentInput(true);
-                }}
-                onTouchStart={(e) => {
+                onPointerDown={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
                   setShowAgentInput(true);
@@ -125,29 +124,21 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
                 />
                 <button
                   className="btn-confirm"
-                  onMouseDown={(e) => {
+                  onPointerDown={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
                     handleAssignAgent();
-                  }}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
                   }}
                 >
                   ✓
                 </button>
                 <button
                   className="btn-cancel"
-                  onMouseDown={(e) => {
+                  onPointerDown={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
                     setShowAgentInput(false);
                     setAgentValue(story.agent || '');
-                  }}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
                   }}
                 >
                   ✕
@@ -159,7 +150,11 @@ function StoryCard({ story, onUpdateStory, onDeleteStory }) {
           {story.agent && (
             <button
               className="btn-command"
-              onClick={() => setShowCommandModal(true)}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setShowCommandModal(true);
+              }}
               title="Show command to run in Claude Code"
             >
               🚀
