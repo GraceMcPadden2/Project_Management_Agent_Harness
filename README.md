@@ -107,6 +107,16 @@ curl -X POST http://localhost:3001/api/stories/{story-id}/progress \
 
 The notes will display in the detail modal in a monospace font, showing logs from your agent.
 
+**Or use the helper script:**
+```bash
+./update-progress.sh 6c1d9243-3fa1-476f-9568-13a1b5c72642 50 "✓ Step 1\n✓ Step 2\n⟳ Step 3..."
+```
+
+**Parameters:**
+- Story ID (required)
+- Percent complete (optional, default 50)
+- Notes/logs (optional)
+
 ## API Reference
 
 ### GET /api/stories
