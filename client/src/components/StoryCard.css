@@ -119,6 +119,125 @@
   cursor: not-allowed;
 }
 
+.btn-accept {
+  padding: 0.375rem 0.75rem;
+  background: rgba(168, 85, 247, 0.12);
+  border: 1px solid rgba(168, 85, 247, 0.4);
+  color: #c084fc;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.btn-accept:hover {
+  background: rgba(168, 85, 247, 0.22);
+}
+
+.btn-accept.large {
+  padding: 0.7rem 1.1rem;
+  font-size: 0.9rem;
+  margin-right: auto;
+}
+
+.accepted-note {
+  color: #c084fc;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.comment-badge {
+  margin-left: 0.6rem;
+  color: #94a3b8;
+}
+
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.pr-state {
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.pr-open {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+}
+
+.pr-merged {
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
+}
+
+.pr-closed {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+}
+
+.comment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.comment {
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.5rem;
+  background: rgba(15, 23, 42, 0.5);
+  border-left: 3px solid #3b82f6;
+}
+
+.comment-github {
+  border-left-color: #94a3b8;
+}
+
+.comment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  align-items: baseline;
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.comment-author {
+  color: #e2e8f0;
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.comment-body {
+  margin: 0.4rem 0 0;
+  color: #cbd5e1;
+  font-size: 0.875rem;
+}
+
+.comment-actions {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0.25rem 0 0 -0.5rem;
+}
+
+.comment-actions .btn-link {
+  font-size: 0.75rem;
+  text-decoration: none;
+}
+
+.feedback-label {
+  color: #3b82f6;
+  font-weight: 600;
+}
+
 .btn-stop-session {
   padding: 0.375rem 0.75rem;
   background: rgba(239, 68, 68, 0.1);

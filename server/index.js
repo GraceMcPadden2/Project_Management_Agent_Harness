@@ -6,6 +6,7 @@ const { v4: uuidv4 } = require('uuid');
 const { listRepos, createRepo, startAgent, stopAgent } = require('./agentRunner');
 const { authStatus, startLogin } = require('./githubAuth');
 const { generateQuestions, generateStories } = require('./planner');
+const { fetchPrActivity, postPrComment } = require('./githubPr');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -241,6 +242,68 @@ app.post('/api/stories/:id/start-session', async (req, res) => {
 app.post('/api/stories/:id/stop-session', (req, res) => {
   if (!stopAgent(req.params.id)) return res.status(404).json({ error: 'No agent running for this story' });
   res.json({ success: true });
+});
+
+async function syncStory(id) {
+  const story = stories.find(id);
+  if (!story?.prLink) return story;
+  try {
+    const activity = await fetchPrActivity(story.prLink);
+    const updates = { ...activity, githubSyncedAt: new Date().toISOString(), githubSyncError: null };
+    const current = stories.find(id);
+    if (activity.mergedAt && current.status === 'done') {
+      Object.assign(updates, { status: 'accepted', acceptedAt: activity.mergedAt });
+      appendLog(id, '🎉 PR merged on GitHub, story accepted');
+    }
+    return stories.update(id, updates);
+  } catch (error) {
+    return stories.update(id, { githubSyncError: error.message });
+  }
+}
+
+const SYNC_INTERVAL_MS = 60 * 1000;
+setInterval(async () => {
+  for (const s of stories.all()) {
+    if (s.prLink && s.status !== 'accepted' && !ACTIVE.includes(s.agentStatus)) await syncStory(s.id);
+  }
+}, SYNC_INTERVAL_MS);
+
+app.post('/api/stories/:id/sync', async (req, res) => {
+  if (!stories.find(req.params.id)) return res.status(404).json({ error: 'Story not found' });
+  res.json(await syncStory(req.params.id));
+});
+
+app.post('/api/stories/:id/comments', async (req, res) => {
+  const story = stories.find(req.params.id);
+  if (!story) return res.status(404).json({ error: 'Story not found' });
+  const body = req.body?.body?.trim();
+  if (!body) return res.status(400).json({ error: 'Comment is empty' });
+
+  if (req.body.postToGithub) {
+    if (!story.prLink) return res.status(400).json({ error: 'This story has no pull request yet' });
+    try {
+      await postPrComment(story.prLink, body);
+    } catch (error) {
+      return res.status(502).json({ error: error.message });
+    }
+    return res.status(201).json(await syncStory(story.id));
+  }
+
+  const comment = { id: uuidv4(), source: 'harness', author: 'You', body, t: new Date().toISOString() };
+  res.status(201).json(stories.update(story.id, { comments: [...(story.comments || []), comment] }));
+});
+
+app.delete('/api/stories/:id/comments/:commentId', (req, res) => {
+  const story = stories.find(req.params.id);
+  if (!story) return res.status(404).json({ error: 'Story not found' });
+  res.json(stories.update(story.id, { comments: (story.comments || []).filter((c) => c.id !== req.params.commentId) }));
+});
+
+app.post('/api/stories/:id/accept', (req, res) => {
+  const story = stories.find(req.params.id);
+  if (!story) return res.status(404).json({ error: 'Story not found' });
+  if (story.status !== 'done') return res.status(400).json({ error: 'Only finished stories can be accepted' });
+  res.json(stories.update(story.id, { status: 'accepted', acceptedAt: new Date().toISOString() }));
 });
 
 app.listen(PORT, () => {

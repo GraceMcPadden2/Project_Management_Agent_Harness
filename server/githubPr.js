@@ -1,0 +1,67 @@
+const { run } = require('./agentRunner');
+
+const GH_ENV = { ...process.env, GH_HOST: 'github.com' };
+
+function parsePr(prLink) {
+  const m = prLink?.match(/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/);
+  return m && { owner: m[1], repo: m[2], number: m[3] };
+}
+
+async function fetchPrActivity(prLink) {
+  const pr = parsePr(prLink);
+  if (!pr) throw new Error(`Not a GitHub pull request URL: ${prLink}`);
+
+  const view = JSON.parse(
+    await run('gh', ['pr', 'view', prLink, '--json', 'state,mergedAt,reviewDecision,comments,reviews'], { env: GH_ENV })
+  );
+  const lineComments = JSON.parse(
+    await run('gh', ['api', `repos/${pr.owner}/${pr.repo}/pulls/${pr.number}/comments`, '--paginate'], { env: GH_ENV })
+  );
+
+  const comments = [
+    ...view.comments.map((c) => ({
+      id: `gh-${c.url}`,
+      source: 'github',
+      kind: 'comment',
+      author: c.author?.login || 'unknown',
+      body: c.body,
+      t: c.createdAt,
+      url: c.url,
+    })),
+    ...view.reviews
+      .filter((r) => r.body?.trim() || r.state !== 'COMMENTED')
+      .map((r) => ({
+        id: `gh-review-${r.author?.login}-${r.submittedAt}`,
+        source: 'github',
+        kind: 'review',
+        reviewState: r.state,
+        author: r.author?.login || 'unknown',
+        body: r.body || '',
+        t: r.submittedAt,
+      })),
+    ...lineComments.map((c) => ({
+      id: `gh-line-${c.id}`,
+      source: 'github',
+      kind: 'line',
+      author: c.user?.login || 'unknown',
+      body: c.body,
+      path: c.path,
+      line: c.line ?? c.original_line,
+      t: c.created_at,
+      url: c.html_url,
+    })),
+  ];
+
+  return {
+    prState: view.state,
+    mergedAt: view.mergedAt,
+    reviewDecision: view.reviewDecision || null,
+    githubComments: comments.sort((a, b) => a.t.localeCompare(b.t)),
+  };
+}
+
+async function postPrComment(prLink, body) {
+  await run('gh', ['pr', 'comment', prLink, '--body', body], { env: GH_ENV });
+}
+
+module.exports = { fetchPrActivity, postPrComment };

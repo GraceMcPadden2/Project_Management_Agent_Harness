@@ -13,21 +13,30 @@ export const AGENT_LABELS = {
 
 export const isAgentActive = (story) => ['preparing', 'running', 'publishing'].includes(story.agentStatus);
 
-export const progressOf = (story) => {
-  if (story.status === 'done') return 100;
-  return story.percentComplete || 0;
+export const isFinished = (story) => story.status === 'done' || story.status === 'accepted';
+
+export const statusLabel = (story) => {
+  if (story.status === 'accepted') return story.prState === 'MERGED' ? 'Accepted · merged' : 'Accepted';
+  if (story.agentStatus) return AGENT_LABELS[story.agentStatus];
+  return story.status;
 };
 
+export const progressOf = (story) => (isFinished(story) ? 100 : story.percentComplete || 0);
+
 export const progressColor = (story) => {
+  if (story.status === 'accepted') return '#a855f7';
   if (story.agentStatus === 'failed') return '#ef4444';
   if (story.status === 'done') return '#10b981';
   if (story.status === 'in-progress') return '#f59e0b';
   return '#64748b';
 };
 
-function StoryCard({ story, showRepo, onOpen, onDelete, onStart, onStop }) {
+export const commentCount = (story) => (story.comments?.length || 0) + (story.githubComments?.length || 0);
+
+function StoryCard({ story, showRepo, onOpen, onDelete, onStart, onStop, onAccept }) {
   const active = isAgentActive(story);
   const lastLog = story.logs?.[story.logs.length - 1];
+  const comments = commentCount(story);
   const stop = (fn) => (e) => {
     e.stopPropagation();
     fn();
@@ -52,8 +61,9 @@ function StoryCard({ story, showRepo, onOpen, onDelete, onStart, onStop }) {
         <div className="progress-fill" style={{ width: `${progressOf(story)}%`, background: progressColor(story) }} />
       </div>
       <div className="progress-label">
-        {progressOf(story)}% · {story.agentStatus ? AGENT_LABELS[story.agentStatus] : story.status}
+        {progressOf(story)}% · {statusLabel(story)}
         {active && <span className="pulse-dot" />}
+        {comments > 0 && <span className="comment-badge">💬 {comments}</span>}
       </div>
 
       <div className="card-footer">
@@ -61,7 +71,11 @@ function StoryCard({ story, showRepo, onOpen, onDelete, onStart, onStop }) {
           <button className="btn-stop-session" onClick={stop(onStop)}>
             ■ Stop
           </button>
-        ) : story.status !== 'done' ? (
+        ) : story.status === 'done' ? (
+          <button className="btn-accept" onClick={stop(onAccept)}>
+            ✓ Accept
+          </button>
+        ) : story.status !== 'accepted' ? (
           <button
             className="btn-start-session"
             onClick={stop(onStart)}

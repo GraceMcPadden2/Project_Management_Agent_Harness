@@ -21,6 +21,15 @@ A lightweight project manager for coding agents. Describe a project, let Claude 
    - **Live log** streams Claude's messages and every tool call (file edits, shell commands).
 4. When Claude finishes, Harness commits any leftover changes, pushes the branch, opens a PR, and moves the story to **Done** with the PR link.
 5. **Request changes:** open a story, describe what to fix, and press **Send changes**. The agent reruns on the same branch and the existing PR updates.
+6. **Accept:** press **✓ Accept** on a Done story to move it to the **Accepted** column. Merging the PR on GitHub accepts it automatically. Harness checks open PRs every 60 seconds.
+
+### Comments
+
+Each story's detail view has a **Discussion** thread.
+- It shows Harness notes alongside the PR's GitHub conversation comments, reviews, and inline code comments.
+- **↻ Sync GitHub** refreshes the thread right away.
+- When you add a comment, tick **Also post on the pull request** to send it to GitHub as well.
+- **Add to feedback** copies a comment into the request-changes box, so the agent can address reviewer notes.
 
 ## Setup
 
@@ -86,6 +95,10 @@ MCP tools that come with plugins are not pre-approved; add them to `ALLOWED_TOOL
 | DELETE | `/api/stories/:id` | Delete (stops a running agent) |
 | POST | `/api/stories/:id/start-session` | Run the agent; optional `{ feedback }` for requested changes |
 | POST | `/api/stories/:id/stop-session` | Stop a running agent |
+| POST | `/api/stories/:id/accept` | Move a Done story to Accepted |
+| POST | `/api/stories/:id/sync` | Pull PR state, comments, and reviews from GitHub |
+| POST | `/api/stories/:id/comments` | Add a comment `{ body, postToGithub }` |
+| DELETE | `/api/stories/:id/comments/:commentId` | Delete a Harness comment |
 | POST | `/api/stories/:id/progress` | Report `{ percentComplete, notes }` (agents call this themselves) |
 
 Manual progress updates still work through the helper script:

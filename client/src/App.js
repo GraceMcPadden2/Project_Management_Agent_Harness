@@ -133,7 +133,10 @@ function App() {
     onDelete: deleteStory,
     onStart: (id) => callAgent(id, 'start-session'),
     onStop: (id) => callAgent(id, 'stop-session'),
+    onAccept: (id) => callAgent(id, 'accept'),
   };
+
+  const storyUrl = (id) => `${API_URL}/stories/${id}`;
 
   if (loading) {
     return <div className="app-loading">Loading Harness...</div>;
@@ -221,6 +224,12 @@ function App() {
           onStart={() => callAgent(openStory.id, 'start-session')}
           onStop={() => callAgent(openStory.id, 'stop-session')}
           onRequestChanges={(feedback) => callAgent(openStory.id, 'start-session', { feedback })}
+          onAccept={() => callAgent(openStory.id, 'accept')}
+          onSync={() => request(() => axios.post(`${storyUrl(openStory.id)}/sync`), 'GitHub sync failed')}
+          onComment={async (body, postToGithub) =>
+            (await request(() => axios.post(`${storyUrl(openStory.id)}/comments`, { body, postToGithub }), 'Could not add comment')) !== null
+          }
+          onDeleteComment={(commentId) => request(() => axios.delete(`${storyUrl(openStory.id)}/comments/${commentId}`), 'Could not delete comment')}
         />
       )}
     </div>

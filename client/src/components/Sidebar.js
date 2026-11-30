@@ -8,7 +8,7 @@ function projectStatus(project, stories) {
   if (project.stage === 'questions') return 'Answer questions';
   if (project.stage === 'stories') return 'Review stories';
   const mine = stories.filter((s) => s.projectId === project.id);
-  const done = mine.filter((s) => s.status === 'done').length;
+  const done = mine.filter((s) => ['done', 'accepted'].includes(s.status)).length;
   return `${done}/${mine.length} done`;
 }
 

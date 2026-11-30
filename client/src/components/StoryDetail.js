@@ -1,23 +1,67 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AGENT_LABELS, isAgentActive, progressColor, progressOf } from './StoryCard';
+import { isAgentActive, progressColor, progressOf, statusLabel } from './StoryCard';
 import './StoryCard.css';
 
-function StoryDetail({ story, onClose, onStart, onStop, onRequestChanges }) {
+const REVIEW_LABELS = { APPROVED: 'approved', CHANGES_REQUESTED: 'requested changes', COMMENTED: 'reviewed', DISMISSED: 'review dismissed' };
+
+function commentHeading(c) {
+  if (c.source === 'harness') return 'Harness note';
+  if (c.kind === 'review') return `GitHub review · ${REVIEW_LABELS[c.reviewState] || c.reviewState.toLowerCase()}`;
+  if (c.kind === 'line') return `GitHub · ${c.path}${c.line ? `:${c.line}` : ''}`;
+  return 'GitHub comment';
+}
+
+function asFeedback(c) {
+  const where = c.kind === 'line' ? ` (${c.path}${c.line ? `:${c.line}` : ''})` : '';
+  return `- ${c.author}${where}: ${c.body.trim() || REVIEW_LABELS[c.reviewState] || ''}`;
+}
+
+function StoryDetail({ story, onClose, onStart, onStop, onRequestChanges, onAccept, onComment, onDeleteComment, onSync }) {
   const [feedback, setFeedback] = useState('');
+  const [comment, setComment] = useState('');
+  const [postToGithub, setPostToGithub] = useState(false);
+  const [posting, setPosting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const logsRef = useRef(null);
   const active = isAgentActive(story);
   const logCount = story.logs?.length || 0;
+  const thread = [...(story.comments || []), ...(story.githubComments || [])].sort((a, b) => a.t.localeCompare(b.t));
+  const canRequestChanges = !active && story.branch && story.status !== 'accepted';
 
   useEffect(() => {
     const el = logsRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [logCount]);
 
+  const hasPr = !!story.prLink;
+  useEffect(() => {
+    if (!hasPr) return;
+    setSyncing(true);
+    Promise.resolve(onSync()).finally(() => setSyncing(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [story.id, hasPr]);
+
+  const sync = async () => {
+    setSyncing(true);
+    await onSync();
+    setSyncing(false);
+  };
+
+  const submitComment = async () => {
+    if (!comment.trim()) return;
+    setPosting(true);
+    const ok = await onComment(comment.trim(), postToGithub && hasPr);
+    setPosting(false);
+    if (ok) setComment('');
+  };
+
   const submitFeedback = () => {
     if (!feedback.trim()) return;
     onRequestChanges(feedback.trim());
     setFeedback('');
   };
+
+  const addToFeedback = (c) => setFeedback((prev) => (prev.trim() ? `${prev.trimEnd()}\n${asFeedback(c)}` : asFeedback(c)));
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -42,9 +86,9 @@ function StoryDetail({ story, onClose, onStart, onStop, onRequestChanges }) {
               <p>{story.repo || 'None selected'}</p>
             </div>
             <div className="detail-section">
-              <strong>Agent</strong>
+              <strong>Status</strong>
               <p>
-                {story.agentStatus ? AGENT_LABELS[story.agentStatus] : 'Not started'}
+                {story.agentStatus || story.status === 'accepted' ? statusLabel(story) : 'Not started'}
                 {active && <span className="pulse-dot" />}
               </p>
             </div>
@@ -56,7 +100,7 @@ function StoryDetail({ story, onClose, onStart, onStop, onRequestChanges }) {
             )}
             {story.prLink && (
               <div className="detail-section">
-                <strong>Pull request</strong>
+                <strong>Pull request {story.prState && <span className={`pr-state pr-${story.prState.toLowerCase()}`}>{story.prState.toLowerCase()}</span>}</strong>
                 <a href={story.prLink} target="_blank" rel="noopener noreferrer">
                   {story.prLink.replace(/^https?:\/\//, '')}
                 </a>
@@ -104,16 +148,79 @@ function StoryDetail({ story, onClose, onStart, onStop, onRequestChanges }) {
             </div>
           </div>
 
+          <div className="detail-section">
+            <div className="section-heading">
+              <strong>Discussion</strong>
+              {hasPr && (
+                <button className="btn-link" onClick={sync} disabled={syncing}>
+                  {syncing ? 'Syncing GitHub…' : '↻ Sync GitHub'}
+                </button>
+              )}
+            </div>
+            {story.githubSyncError && <p className="field-hint warn">GitHub sync failed: {story.githubSyncError}</p>}
+            {thread.length === 0 ? (
+              <p className="logs-empty">No comments yet{hasPr ? ' here or on the pull request' : ''}.</p>
+            ) : (
+              <ul className="comment-list">
+                {thread.map((c) => (
+                  <li key={c.id} className={`comment comment-${c.source}`}>
+                    <div className="comment-meta">
+                      <span className="comment-author">{c.author}</span>
+                      <span className="comment-kind">{commentHeading(c)}</span>
+                      <span className="comment-time">{new Date(c.t).toLocaleString()}</span>
+                    </div>
+                    {c.body.trim() && <p className="comment-body">{c.body}</p>}
+                    <div className="comment-actions">
+                      {canRequestChanges && (
+                        <button className="btn-link" onClick={() => addToFeedback(c)}>
+                          Add to feedback
+                        </button>
+                      )}
+                      {c.url && (
+                        <a className="btn-link" href={c.url} target="_blank" rel="noopener noreferrer">
+                          Open on GitHub ↗
+                        </a>
+                      )}
+                      {c.source === 'harness' && (
+                        <button className="btn-link danger" onClick={() => onDeleteComment(c.id)}>
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <textarea
+              className="feedback-input"
+              placeholder="Add a comment…"
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+            />
+            <div className="feedback-buttons">
+              {hasPr && (
+                <label className="autostart-toggle">
+                  <input type="checkbox" checked={postToGithub} onChange={(e) => setPostToGithub(e.target.checked)} />
+                  Also post on the pull request
+                </label>
+              )}
+              <button className="btn-secondary" onClick={submitComment} disabled={!comment.trim() || posting}>
+                {posting ? 'Posting…' : 'Comment'}
+              </button>
+            </div>
+          </div>
+
           <div className="detail-actions">
             {active ? (
               <button className="btn-stop-session" onClick={onStop}>
                 ■ Stop agent
               </button>
-            ) : story.branch ? (
+            ) : canRequestChanges ? (
               <div className="feedback-box">
+                <strong className="feedback-label">Request changes from the agent</strong>
                 <textarea
                   className="feedback-input"
-                  placeholder="Request changes: tell the agent what to fix. It reruns on the same branch and updates the PR."
+                  placeholder="Tell the agent what to fix, or use “Add to feedback” on comments above. It reruns on the same branch and updates the PR."
                   value={feedback}
                   onChange={(e) => setFeedback(e.target.value)}
                 />
@@ -123,11 +230,20 @@ function StoryDetail({ story, onClose, onStart, onStop, onRequestChanges }) {
                       Retry as-is
                     </button>
                   )}
+                  {story.status === 'done' && (
+                    <button className="btn-accept large" onClick={onAccept}>
+                      ✓ Accept story
+                    </button>
+                  )}
                   <button className="btn-primary" onClick={submitFeedback} disabled={!feedback.trim()}>
                     Send changes
                   </button>
                 </div>
               </div>
+            ) : story.status === 'accepted' ? (
+              <span className="accepted-note">
+                ✓ Accepted {story.acceptedAt ? new Date(story.acceptedAt).toLocaleDateString() : ''}
+              </span>
             ) : (
               <button className="btn-start-session" onClick={onStart} disabled={!story.repo}>
                 ▶ Start agent
