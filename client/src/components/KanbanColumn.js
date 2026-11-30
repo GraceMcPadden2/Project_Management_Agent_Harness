@@ -2,7 +2,7 @@ import React from 'react';
 import StoryCard from './StoryCard';
 import './KanbanColumn.css';
 
-function KanbanColumn({ column, stories, showRepo, onOpen, onDelete, onStart, onStop, onAccept }) {
+function KanbanColumn({ column, stories, allStories, showRepo, onOpen, onDelete, onStart, onStop, onAccept }) {
   return (
     <div className="kanban-column">
       <div className="column-header" style={{ borderTopColor: column.color }}>
@@ -18,6 +18,7 @@ function KanbanColumn({ column, stories, showRepo, onOpen, onDelete, onStart, on
             <StoryCard
               key={story.id}
               story={story}
+              allStories={allStories}
               showRepo={showRepo}
               onOpen={() => onOpen(story.id)}
               onDelete={() => onDelete(story.id)}

@@ -71,8 +71,13 @@ const STORIES_SCHEMA = {
       maxItems: 12,
       items: {
         type: 'object',
-        properties: { title: { type: 'string' }, description: { type: 'string' } },
-        required: ['title', 'description'],
+        properties: {
+          title: { type: 'string' },
+          description: { type: 'string' },
+          dependsOn: { type: 'array', items: { type: 'integer' } },
+          dependsOnExisting: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['title', 'description', 'dependsOn'],
       },
     },
   },
@@ -89,12 +94,14 @@ async function generateStories(project, existingStories) {
     ``,
     ...(answered.length ? [`Clarifications:`, ...answered.map((q) => `Q: ${q.q}\nA: ${q.a}`), ``] : []),
     ...(existingStories.length
-      ? [`Stories that already exist for this project (do not duplicate them):`, ...existingStories.map((s) => `- ${s.title} [${s.status}]`), ``]
+      ? [`Stories that already exist for this project (do not duplicate them):`, ...existingStories.map((s) => `- id ${s.id}: ${s.title} [${s.status}]`), ``]
       : []),
     `Skim the repository with Read, Glob, and Grep so the stories fit the existing code.`,
     `Break the remaining work into 4 to 10 user stories. Each story is implemented by one agent as one pull request against this repository, so:`,
     `- it must be self-contained and small enough for a single focused PR;`,
-    `- order them so earlier stories never depend on later ones.`,
+    `- order them so earlier stories never depend on later ones;`,
+    `- set "dependsOn" to the 1-based numbers of earlier stories in your list that must be merged first because this story builds directly on their code (empty when it can start right away). Only list real dependencies, so independent stories can run in parallel;`,
+    `- set "dependsOnExisting" to the ids of existing stories above that this one needs, if any.`,
     `Title: short and imperative. Description: "As a <user>, I want <capability> so that <benefit>.", then "Acceptance criteria:" as a bulleted list, then brief implementation notes if useful.`,
     `Also write "brief": 2-3 sentences summarizing the refined project goals.`,
   ].join('\n');

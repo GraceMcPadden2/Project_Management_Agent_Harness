@@ -31,10 +31,21 @@ export const progressColor = (story) => {
   return '#64748b';
 };
 
+export const blockersOf = (story, all = []) =>
+  (story.dependsOn || []).map((id) => all.find((s) => s.id === id)).filter((dep) => dep && dep.status !== 'accepted');
+
+// 'blocked' while any dependency is not accepted; 'ready' once all are and the story has not started.
+export const readiness = (story, all) => {
+  if (!story.dependsOn?.length || story.status !== 'backlog' || story.agentStatus) return null;
+  return blockersOf(story, all).length ? 'blocked' : 'ready';
+};
+
 export const commentCount = (story) => (story.comments?.length || 0) + (story.githubComments?.length || 0);
 
-function StoryCard({ story, showRepo, onOpen, onDelete, onStart, onStop, onAccept }) {
+function StoryCard({ story, allStories, showRepo, onOpen, onDelete, onStart, onStop, onAccept }) {
   const active = isAgentActive(story);
+  const state = readiness(story, allStories);
+  const blockers = state === 'blocked' ? blockersOf(story, allStories) : [];
   const lastLog = story.logs?.[story.logs.length - 1];
   const comments = commentCount(story);
   const stop = (fn) => (e) => {
@@ -52,6 +63,14 @@ function StoryCard({ story, showRepo, onOpen, onDelete, onStart, onStop, onAccep
       </div>
 
       {showRepo && story.repo && <div className="repo-chip">{story.repo.split('/').slice(1).join('/')}</div>}
+
+      {state && (
+        <div className={`readiness readiness-${state}`} title={blockers.map((b) => b.title).join('\n')}>
+          {state === 'ready'
+            ? '✓ Ready · dependencies accepted'
+            : `🔒 Waiting on ${blockers.length} ${blockers.length === 1 ? 'story' : 'stories'}${story.autoStart ? ' · auto-starts' : ''}`}
+        </div>
+      )}
 
       {story.description && <p className="card-description">{story.description}</p>}
 
@@ -79,8 +98,10 @@ function StoryCard({ story, showRepo, onOpen, onDelete, onStart, onStop, onAccep
           <button
             className="btn-start-session"
             onClick={stop(onStart)}
-            disabled={!story.repo}
-            title={story.repo ? 'Run a Claude agent on this story' : 'Pick a repository first'}
+            disabled={!story.repo || state === 'blocked'}
+            title={
+              !story.repo ? 'Pick a repository first' : state === 'blocked' ? `Waiting on: ${blockers.map((b) => b.title).join(', ')}` : 'Run a Claude agent on this story'
+            }
           >
             ▶ {story.agentStatus ? 'Retry' : 'Start agent'}
           </button>

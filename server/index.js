@@ -7,6 +7,7 @@ const { listRepos, createRepo, startAgent, stopAgent } = require('./agentRunner'
 const { authStatus, startLogin } = require('./githubAuth');
 const { generateQuestions, generateStories } = require('./planner');
 const { fetchPrActivity, postPrComment } = require('./githubPr');
+const { blockersOf, createsCycle, newlyReady } = require('./dependencies');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -51,17 +52,19 @@ stories.save(stories.all().map((s) => (ACTIVE.includes(s.agentStatus) ? { ...s, 
 projects.save(projects.all().map((p) => (p.planning ? { ...p, planning: null, planningError: 'Interrupted by a server restart. Try again.' } : p)));
 
 async function launch(story, feedback) {
-  await startAgent(story, {
+  const all = stories.all();
+  const dependencies = (story.dependsOn || []).map((id) => all.find((s) => s.id === id)).filter(Boolean);
+  await startAgent({ ...story, dependencies }, {
     feedback,
     log: (msg) => appendLog(story.id, msg),
     update: (updates) => stories.update(story.id, updates),
   });
 }
 
-function createStory({ title, description, repo = null, projectId = null }) {
+function createStory({ title, description, repo = null, projectId = null, dependsOn = [], id = uuidv4() }) {
   const now = new Date().toISOString();
   const story = {
-    id: uuidv4(), title, description, status: 'backlog', repo, projectId,
+    id, title, description, status: 'backlog', repo, projectId, dependsOn,
     agent: 'claude', prLink: null, logs: [], createdAt: now, updatedAt: now,
   };
   stories.save([...stories.all(), story]);
@@ -76,6 +79,51 @@ async function launchQuietly(story) {
   }
 }
 
+const blockerText = (blockers) => blockers.map((b) => `"${b.title}"`).join(', ');
+
+// Start the story now if nothing blocks it; otherwise flag it to start once its dependencies are accepted.
+async function startWhenReady(story) {
+  const blockers = blockersOf(story, stories.all());
+  if (!blockers.length) return launchQuietly(story);
+  stories.update(story.id, { autoStart: true });
+  appendLog(story.id, `⏳ Will start automatically once ${blockerText(blockers)} ${blockers.length === 1 ? 'is' : 'are'} accepted`);
+}
+
+async function markAccepted(id, acceptedAt, msg) {
+  const updated = stories.update(id, { status: 'accepted', acceptedAt });
+  appendLog(id, msg);
+  for (const dependent of newlyReady(id, stories.all())) {
+    stories.update(dependent.id, { autoStart: false });
+    appendLog(dependent.id, '🔓 All dependencies accepted, starting agent');
+    await launchQuietly(stories.find(dependent.id));
+  }
+  return updated;
+}
+
+function validateDependencies(storyId, dependsOn) {
+  if (!Array.isArray(dependsOn)) return 'dependsOn must be a list of story ids';
+  const all = stories.all();
+  for (const depId of dependsOn) {
+    if (depId === storyId) return 'A story cannot depend on itself';
+    if (!all.some((s) => s.id === depId)) return 'Unknown story in dependsOn';
+    if (createsCycle(storyId, depId, all)) return `That would create a cycle with "${all.find((s) => s.id === depId).title}"`;
+  }
+  return null;
+}
+
+// The planner refers to earlier drafts by 1-based number and to existing stories by id; store ids only.
+function withDraftIds(drafts) {
+  const ids = drafts.map(() => uuidv4());
+  return drafts.map(({ dependsOn = [], dependsOnExisting = [], ...d }, i) => ({
+    ...d,
+    id: ids[i],
+    dependsOn: [...new Set([
+      ...dependsOn.filter((n) => n >= 1 && n <= i).map((n) => ids[n - 1]),
+      ...dependsOnExisting.filter((id) => stories.find(id)),
+    ])],
+  }));
+}
+
 function plan(projectId, kind) {
   projects.update(projectId, { planning: kind, planningError: null });
   const project = projects.find(projectId);
@@ -86,7 +134,7 @@ function plan(projectId, kind) {
       }))
     : generateStories(project, stories.all().filter((s) => s.projectId === projectId)).then(({ brief, stories: drafts }) => ({
         brief,
-        draftStories: drafts.map((d) => ({ id: uuidv4(), ...d })),
+        draftStories: withDraftIds(drafts),
         stage: 'stories',
       }));
   task
@@ -171,9 +219,18 @@ app.post('/api/projects/:id/accept', async (req, res) => {
   const accepted = (req.body?.stories || []).filter((s) => s.title?.trim());
   if (!accepted.length) return res.status(400).json({ error: 'No stories to add' });
 
-  const created = accepted.map((s) => createStory({ title: s.title.trim(), description: s.description, repo: project.repo, projectId: project.id }));
+  // Draft ids become story ids, so dependencies between drafts carry over. Drop links to drafts that were not accepted.
+  const ids = new Set(accepted.map((s) => s.id).filter(Boolean));
+  const created = accepted.map((s) => createStory({
+    id: s.id || uuidv4(),
+    title: s.title.trim(),
+    description: s.description,
+    repo: project.repo,
+    projectId: project.id,
+    dependsOn: (s.dependsOn || []).filter((id) => ids.has(id) || stories.find(id)),
+  }));
   projects.update(project.id, { stage: 'active', draftStories: [] });
-  if (req.body.autoStart) for (const story of created) await launchQuietly(story);
+  if (req.body.autoStart) for (const story of created) await startWhenReady(story);
   res.status(201).json(created);
 });
 
@@ -182,24 +239,36 @@ app.get('/api/stories', (req, res) => {
 });
 
 app.post('/api/stories', async (req, res) => {
-  const { title, description, projectId = null, autoStart = false } = req.body;
+  const { title, description, projectId = null, autoStart = false, dependsOn = [] } = req.body;
   if (!title?.trim()) return res.status(400).json({ error: 'Title is required' });
   const repo = req.body.repo || (projectId && projects.find(projectId)?.repo) || null;
+  const invalid = validateDependencies(null, dependsOn);
+  if (invalid) return res.status(400).json({ error: invalid });
 
-  const story = createStory({ title, description, repo, projectId });
-  if (autoStart && repo) await launchQuietly(story);
+  const story = createStory({ title, description, repo, projectId, dependsOn });
+  if (autoStart && repo) await startWhenReady(story);
   res.status(201).json(stories.find(story.id));
 });
 
-app.patch('/api/stories/:id', (req, res) => {
+app.patch('/api/stories/:id', async (req, res) => {
+  if (req.body.dependsOn !== undefined) {
+    const invalid = validateDependencies(req.params.id, req.body.dependsOn);
+    if (invalid) return res.status(400).json({ error: invalid });
+  }
   const updated = stories.update(req.params.id, req.body);
   if (!updated) return res.status(404).json({ error: 'Story not found' });
-  res.json(updated);
+  // Turning on auto-start for a story that is already unblocked starts it right away.
+  if (req.body.autoStart && updated.status === 'backlog' && !updated.agentStatus && updated.repo && !blockersOf(updated, stories.all()).length) {
+    stories.update(updated.id, { autoStart: false });
+    await launchQuietly(updated);
+  }
+  res.json(stories.find(updated.id));
 });
 
 app.delete('/api/stories/:id', (req, res) => {
-  stopAgent(req.params.id);
-  stories.save(stories.all().filter((s) => s.id !== req.params.id));
+  const { id } = req.params;
+  stopAgent(id);
+  stories.save(stories.all().filter((s) => s.id !== id).map((s) => (s.dependsOn?.includes(id) ? { ...s, dependsOn: s.dependsOn.filter((d) => d !== id) } : s)));
   res.status(204).send();
 });
 
@@ -226,6 +295,11 @@ app.post('/api/stories/:id/start-session', async (req, res) => {
   const story = stories.find(req.params.id);
   if (!story) return res.status(404).json({ error: 'Story not found' });
 
+  const blockers = blockersOf(story, stories.all());
+  if (blockers.length && story.status === 'backlog' && !req.body?.force) {
+    return res.status(409).json({ error: `Waiting on ${blockerText(blockers)}. Accept ${blockers.length === 1 ? 'it' : 'them'} first, or start anyway.`, blocked: true });
+  }
+
   const feedback = req.body?.feedback?.trim();
   if (feedback) {
     stories.update(story.id, { status: 'in-progress', percentComplete: 0, completedAt: null, todos: [] });
@@ -250,12 +324,9 @@ async function syncStory(id) {
   try {
     const activity = await fetchPrActivity(story.prLink);
     const updates = { ...activity, githubSyncedAt: new Date().toISOString(), githubSyncError: null };
-    const current = stories.find(id);
-    if (activity.mergedAt && current.status === 'done') {
-      Object.assign(updates, { status: 'accepted', acceptedAt: activity.mergedAt });
-      appendLog(id, '🎉 PR merged on GitHub, story accepted');
-    }
-    return stories.update(id, updates);
+    const updated = stories.update(id, updates);
+    if (activity.mergedAt && updated.status === 'done') return markAccepted(id, activity.mergedAt, '🎉 PR merged on GitHub, story accepted');
+    return updated;
   } catch (error) {
     return stories.update(id, { githubSyncError: error.message });
   }
@@ -299,11 +370,11 @@ app.delete('/api/stories/:id/comments/:commentId', (req, res) => {
   res.json(stories.update(story.id, { comments: (story.comments || []).filter((c) => c.id !== req.params.commentId) }));
 });
 
-app.post('/api/stories/:id/accept', (req, res) => {
+app.post('/api/stories/:id/accept', async (req, res) => {
   const story = stories.find(req.params.id);
   if (!story) return res.status(404).json({ error: 'Story not found' });
   if (story.status !== 'done') return res.status(400).json({ error: 'Only finished stories can be accepted' });
-  res.json(stories.update(story.id, { status: 'accepted', acceptedAt: new Date().toISOString() }));
+  res.json(await markAccepted(story.id, new Date().toISOString(), '✓ Accepted'));
 });
 
 app.listen(PORT, () => {

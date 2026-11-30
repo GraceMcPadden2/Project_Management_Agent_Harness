@@ -436,3 +436,16 @@
     transform: rotate(360deg);
   }
 }
+
+.draft-deps {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  color: #fbbf24;
+  display: flex;
+  gap: 0.25rem;
+}
+
+.draft-deps .dropped {
+  text-decoration: line-through;
+  color: #64748b;
+}

@@ -23,6 +23,18 @@ A lightweight project manager for coding agents. Describe a project, let Claude 
 5. **Request changes:** open a story, describe what to fix, and press **Send changes**. The agent reruns on the same branch and the existing PR updates.
 6. **Accept:** press **✓ Accept** on a Done story to move it to the **Accepted** column. Merging the PR on GitHub accepts it automatically. Harness checks open PRs every 60 seconds.
 
+### Dependencies
+
+A story can depend on other stories. It shows **🔒 Waiting on N** until every story it depends on is accepted, and then **✓ Ready**.
+- When Claude generates stories for a project, it marks which earlier stories each one builds on. The review step shows these as "after #2".
+- In a story's detail view, use **Depends on** to add or remove dependencies. Harness rejects links that would create a cycle.
+- **Start the agent automatically once all of these are accepted** starts the agent as soon as the last dependency is accepted, whether you accept it manually or its PR merges.
+- On the project review step, **Start agents now** starts the stories that have no dependencies right away and queues the others the same way.
+- You can't start a blocked story from its card. The detail view offers **Start anyway**.
+- The agent's prompt lists the stories it builds on, with their PR links.
+
+New branches start from the repo's default branch. Merge a dependency's PR, rather than only pressing Accept, so the dependent agent can see that code. The detail view flags dependencies that are "accepted · PR not merged".
+
 ### Comments
 
 Each story's detail view has a **Discussion** thread.
@@ -91,11 +103,11 @@ MCP tools that come with plugins are not pre-approved; add them to `ALLOWED_TOOL
 | POST | `/api/projects/:id/accept` | `{ stories, autoStart }`: add reviewed stories to the backlog |
 | GET | `/api/stories` | All stories |
 | POST | `/api/stories` | Create `{ title, description, repo, autoStart }` |
-| PATCH | `/api/stories/:id` | Update fields |
+| PATCH | `/api/stories/:id` | Update fields, including `dependsOn` (story ids, checked for cycles) and `autoStart` |
 | DELETE | `/api/stories/:id` | Delete (stops a running agent) |
 | POST | `/api/stories/:id/start-session` | Run the agent; optional `{ feedback }` for requested changes |
 | POST | `/api/stories/:id/stop-session` | Stop a running agent |
-| POST | `/api/stories/:id/accept` | Move a Done story to Accepted |
+| POST | `/api/stories/:id/accept` | Move a Done story to Accepted (auto-starts dependents that are now ready) |
 | POST | `/api/stories/:id/sync` | Pull PR state, comments, and reviews from GitHub |
 | POST | `/api/stories/:id/comments` | Add a comment `{ body, postToGithub }` |
 | DELETE | `/api/stories/:id/comments/:commentId` | Delete a Harness comment |

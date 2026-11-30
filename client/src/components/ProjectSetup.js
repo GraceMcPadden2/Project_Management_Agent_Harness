@@ -46,7 +46,7 @@ function StoriesStep({ project, canCancel, onPlan, onSetStage, onAccept }) {
   const accept = async () => {
     setSaving(true);
     try {
-      await onAccept(chosen.map(({ title, description }) => ({ title, description })), autoStart);
+      await onAccept(chosen.map(({ id, title, description, dependsOn }) => ({ id, title, description, dependsOn })), autoStart);
     } finally {
       setSaving(false);
     }
@@ -67,6 +67,19 @@ function StoriesStep({ project, canCancel, onPlan, onSetStage, onAccept }) {
               <input type="checkbox" checked={d.include} onChange={(e) => edit(d.id, { include: e.target.checked })} />
               <span className="draft-index">{i + 1}</span>
               <input className="draft-title" value={d.title} onChange={(e) => edit(d.id, { title: e.target.value })} />
+              {d.dependsOn?.length > 0 && (
+                <span className="draft-deps" title="Starts after these stories are accepted">
+                  after{' '}
+                  {d.dependsOn.map((depId) => {
+                    const j = drafts.findIndex((x) => x.id === depId);
+                    return j === -1 ? null : (
+                      <span key={depId} className={drafts[j].include ? '' : 'dropped'}>
+                        #{j + 1}
+                      </span>
+                    );
+                  })}
+                </span>
+              )}
               <button className="btn-link" onClick={() => setExpanded(expanded === d.id ? null : d.id)}>
                 {expanded === d.id ? 'Hide' : 'Details'}
               </button>
@@ -85,7 +98,7 @@ function StoriesStep({ project, canCancel, onPlan, onSetStage, onAccept }) {
       <div className="modal-actions wrap">
         <label className="autostart-toggle">
           <input type="checkbox" checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} />
-          Start an agent on every story now
+          Start agents now (stories with dependencies start once those are accepted)
         </label>
         {canCancel && (
           <button className="btn-secondary" onClick={() => onSetStage('active')}>

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { isAgentActive, progressColor, progressOf, statusLabel } from './StoryCard';
+import { blockersOf, isAgentActive, progressColor, progressOf, readiness, statusLabel } from './StoryCard';
 import './StoryCard.css';
 
 const REVIEW_LABELS = { APPROVED: 'approved', CHANGES_REQUESTED: 'requested changes', COMMENTED: 'reviewed', DISMISSED: 'review dismissed' };
@@ -16,7 +16,91 @@ function asFeedback(c) {
   return `- ${c.author}${where}: ${c.body.trim() || REVIEW_LABELS[c.reviewState] || ''}`;
 }
 
-function StoryDetail({ story, onClose, onStart, onStop, onRequestChanges, onAccept, onComment, onDeleteComment, onSync }) {
+// Does `fromId` already (transitively) depend on `targetId`?
+function reaches(fromId, targetId, all, seen = new Set()) {
+  if (fromId === targetId) return true;
+  if (seen.has(fromId)) return false;
+  seen.add(fromId);
+  const story = all.find((s) => s.id === fromId);
+  return (story?.dependsOn || []).some((id) => reaches(id, targetId, all, seen));
+}
+
+function Dependencies({ story, allStories, onUpdate, onOpenStory }) {
+  const dependsOn = story.dependsOn || [];
+  const deps = dependsOn.map((id) => allStories.find((s) => s.id === id)).filter(Boolean);
+  const dependents = allStories.filter((s) => s.dependsOn?.includes(story.id));
+  const candidates = allStories.filter(
+    (s) =>
+      s.id !== story.id &&
+      !dependsOn.includes(s.id) &&
+      (story.projectId ? s.projectId === story.projectId : s.repo === story.repo) &&
+      !reaches(s.id, story.id, allStories)
+  );
+  const state = readiness(story, allStories);
+  const notStarted = story.status === 'backlog' && !story.agentStatus;
+
+  const storyLink = (s) => (
+    <button className="dep-title" onClick={() => onOpenStory(s.id)}>
+      {s.title}
+    </button>
+  );
+
+  return (
+    <div className="detail-section">
+      <strong>Depends on</strong>
+      {deps.length === 0 ? (
+        <p className="logs-empty">Nothing. This story can start any time.</p>
+      ) : (
+        <ul className="dep-list">
+          {deps.map((d) => (
+            <li key={d.id}>
+              <span className={`dep-status dep-${d.status}`}>{d.status === 'accepted' ? '✓' : '○'}</span>
+              {storyLink(d)}
+              <span className="dep-meta">
+                {d.status === 'accepted' && d.prLink && d.prState !== 'MERGED' ? 'accepted · PR not merged' : statusLabel(d)}
+              </span>
+              {notStarted && (
+                <button className="btn-delete small" title="Remove dependency" onClick={() => onUpdate({ dependsOn: dependsOn.filter((id) => id !== d.id) })}>
+                  ×
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {notStarted && candidates.length > 0 && (
+        <select className="dep-add" value="" onChange={(e) => e.target.value && onUpdate({ dependsOn: [...dependsOn, e.target.value] })}>
+          <option value="">+ Add a story this one needs…</option>
+          {candidates.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.title}
+            </option>
+          ))}
+        </select>
+      )}
+      {notStarted && deps.length > 0 && (
+        <label className="autostart-toggle">
+          <input type="checkbox" checked={!!story.autoStart} onChange={(e) => onUpdate({ autoStart: e.target.checked })} />
+          Start the agent automatically once all of these are accepted
+        </label>
+      )}
+      {state === 'ready' && <p className="readiness readiness-ready">✓ Ready. Every dependency is accepted.</p>}
+      {dependents.length > 0 && (
+        <p className="dep-unblocks">
+          Unblocks:{' '}
+          {dependents.map((s, i) => (
+            <React.Fragment key={s.id}>
+              {i > 0 && ', '}
+              {storyLink(s)}
+            </React.Fragment>
+          ))}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function StoryDetail({ story, allStories, onClose, onStart, onStop, onRequestChanges, onAccept, onComment, onDeleteComment, onSync, onUpdate, onOpenStory }) {
   const [feedback, setFeedback] = useState('');
   const [comment, setComment] = useState('');
   const [postToGithub, setPostToGithub] = useState(false);
@@ -27,6 +111,7 @@ function StoryDetail({ story, onClose, onStart, onStop, onRequestChanges, onAcce
   const logCount = story.logs?.length || 0;
   const thread = [...(story.comments || []), ...(story.githubComments || [])].sort((a, b) => a.t.localeCompare(b.t));
   const canRequestChanges = !active && story.branch && story.status !== 'accepted';
+  const blockers = readiness(story, allStories) === 'blocked' ? blockersOf(story, allStories) : [];
 
   useEffect(() => {
     const el = logsRef.current;
@@ -107,6 +192,8 @@ function StoryDetail({ story, onClose, onStart, onStop, onRequestChanges, onAcce
               </div>
             )}
           </div>
+
+          <Dependencies story={story} allStories={allStories} onUpdate={onUpdate} onOpenStory={onOpenStory} />
 
           <div className="detail-section">
             <strong>Progress</strong>
@@ -226,7 +313,7 @@ function StoryDetail({ story, onClose, onStart, onStop, onRequestChanges, onAcce
                 />
                 <div className="feedback-buttons">
                   {story.status !== 'done' && (
-                    <button className="btn-secondary" onClick={onStart}>
+                    <button className="btn-secondary" onClick={() => onStart()}>
                       Retry as-is
                     </button>
                   )}
@@ -244,8 +331,15 @@ function StoryDetail({ story, onClose, onStart, onStop, onRequestChanges, onAcce
               <span className="accepted-note">
                 ✓ Accepted {story.acceptedAt ? new Date(story.acceptedAt).toLocaleDateString() : ''}
               </span>
+            ) : blockers.length ? (
+              <div className="blocked-actions">
+                <span className="field-hint">Waiting on {blockers.map((b) => `“${b.title}”`).join(', ')}.</span>
+                <button className="btn-secondary" onClick={() => onStart({ force: true })} disabled={!story.repo}>
+                  Start anyway
+                </button>
+              </div>
             ) : (
-              <button className="btn-start-session" onClick={onStart} disabled={!story.repo}>
+              <button className="btn-start-session" onClick={() => onStart()} disabled={!story.repo}>
                 ▶ Start agent
               </button>
             )}

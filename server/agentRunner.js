@@ -108,6 +108,14 @@ function buildPrompt(story, feedback) {
     story.description || '',
     ``,
   ];
+  if (story.dependencies?.length) {
+    lines.push(
+      `## Builds on`,
+      `This task depends on earlier stories. Their work should already be on the base branch if their PRs were merged:`,
+      ...story.dependencies.map((d) => `- ${d.title}${d.prLink ? ` (${d.prLink}${d.prState === 'MERGED' ? ', merged' : ', not merged yet'})` : ''}`),
+      ``
+    );
+  }
   if (feedback) {
     lines.push(`## Requested changes`, `Your previous work on this task is already on this branch. Address this feedback:`, feedback, ``);
   }

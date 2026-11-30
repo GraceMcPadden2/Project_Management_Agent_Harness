@@ -134,6 +134,7 @@ function App() {
     onStart: (id) => callAgent(id, 'start-session'),
     onStop: (id) => callAgent(id, 'stop-session'),
     onAccept: (id) => callAgent(id, 'accept'),
+    allStories: stories,
   };
 
   const storyUrl = (id) => `${API_URL}/stories/${id}`;
@@ -221,7 +222,10 @@ function App() {
         <StoryDetail
           story={openStory}
           onClose={() => setOpenStoryId(null)}
-          onStart={() => callAgent(openStory.id, 'start-session')}
+          allStories={stories}
+          onOpenStory={setOpenStoryId}
+          onUpdate={(updates) => request(() => axios.patch(storyUrl(openStory.id), updates), 'Could not update story')}
+          onStart={(opts) => callAgent(openStory.id, 'start-session', opts)}
           onStop={() => callAgent(openStory.id, 'stop-session')}
           onRequestChanges={(feedback) => callAgent(openStory.id, 'start-session', { feedback })}
           onAccept={() => callAgent(openStory.id, 'accept')}
