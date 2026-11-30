@@ -250,7 +250,12 @@ app.post('/api/stories', async (req, res) => {
   res.status(201).json(stories.find(story.id));
 });
 
+const STATUSES = ['backlog', 'in-progress', 'done', 'accepted'];
+
 app.patch('/api/stories/:id', async (req, res) => {
+  if (req.body.status !== undefined && !STATUSES.includes(req.body.status)) {
+    return res.status(400).json({ error: `status must be one of ${STATUSES.join(', ')}` });
+  }
   if (req.body.dependsOn !== undefined) {
     const invalid = validateDependencies(req.params.id, req.body.dependsOn);
     if (invalid) return res.status(400).json({ error: invalid });
