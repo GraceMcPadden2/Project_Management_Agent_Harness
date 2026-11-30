@@ -129,7 +129,9 @@ function ProjectSetup({ project, canCancel, onPlan, onSetStage, onAccept }) {
         <p>
           {project.planning === 'questions'
             ? `Claude is reading ${project.repo.split('/').slice(1).join('/')} and drafting questions…`
-            : 'Claude is writing user stories…'}
+            : project.planning === 'dependencies'
+              ? 'Claude is working out which stories depend on each other…'
+              : 'Claude is writing user stories…'}
         </p>
         <span className="field-hint">This usually takes under a minute.</span>
       </div>

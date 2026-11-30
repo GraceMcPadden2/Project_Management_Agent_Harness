@@ -108,4 +108,38 @@ async function generateStories(project, existingStories) {
   return runStructured(prompt, STORIES_SCHEMA, cwd);
 }
 
-module.exports = { generateQuestions, generateStories };
+const DEPENDENCIES_SCHEMA = {
+  type: 'object',
+  properties: {
+    links: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { id: { type: 'string' }, dependsOn: { type: 'array', items: { type: 'string' } } },
+        required: ['id', 'dependsOn'],
+      },
+    },
+  },
+  required: ['links'],
+};
+
+async function inferDependencies(project, projectStories) {
+  const cwd = await ensureClone(project.repo);
+  const prompt = [
+    `You are sequencing work for autonomous coding agents. Each story below becomes one pull request against this repository.`,
+    ``,
+    ...projectHeader(project),
+    ``,
+    `Stories:`,
+    ...projectStories.map((s) => `\n## id ${s.id} [${s.status}]\n${s.title}\n${(s.description || '').slice(0, 1200)}`),
+    ``,
+    `Skim the repository with Read, Glob, and Grep if it helps.`,
+    `For every story with status "backlog", decide which other stories above must be merged before an agent can implement it, because it builds directly on their code (a module, data model, command structure, or setup it needs).`,
+    `Return "links" with one entry per backlog story: its "id" and "dependsOn" (ids of stories from the list above; empty if it can start right away).`,
+    `Only list direct, real dependencies so independent stories can run in parallel. Never create a cycle.`,
+  ].join('\n');
+  const { links } = await runStructured(prompt, DEPENDENCIES_SCHEMA, cwd);
+  return links;
+}
+
+module.exports = { generateQuestions, generateStories, inferDependencies };

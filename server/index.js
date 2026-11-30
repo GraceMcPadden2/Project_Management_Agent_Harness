@@ -5,7 +5,7 @@ const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 const { listRepos, createRepo, startAgent, stopAgent } = require('./agentRunner');
 const { authStatus, startLogin } = require('./githubAuth');
-const { generateQuestions, generateStories } = require('./planner');
+const { generateQuestions, generateStories, inferDependencies } = require('./planner');
 const { fetchPrActivity, postPrComment } = require('./githubPr');
 const { blockersOf, createsCycle, newlyReady } = require('./dependencies');
 
@@ -124,9 +124,34 @@ function withDraftIds(drafts) {
   }));
 }
 
+// Merge Claude's suggested links into not-yet-started stories, skipping unknown ids and anything that would form a cycle.
+function applyDependencies(projectId, links) {
+  let added = 0;
+  for (const { id, dependsOn } of links) {
+    const story = stories.find(id);
+    if (!story || story.projectId !== projectId || story.status !== 'backlog' || story.agentStatus) continue;
+    const next = [...(story.dependsOn || [])];
+    for (const depId of dependsOn) {
+      if (next.includes(depId) || stories.find(depId)?.projectId !== projectId) continue;
+      if (validateDependencies(id, [depId])) continue;
+      next.push(depId);
+      stories.update(id, { dependsOn: next });
+      added += 1;
+    }
+  }
+  return added;
+}
+
 function plan(projectId, kind) {
   projects.update(projectId, { planning: kind, planningError: null });
   const project = projects.find(projectId);
+  const projectStories = stories.all().filter((s) => s.projectId === projectId);
+  if (kind === 'dependencies') {
+    inferDependencies(project, projectStories)
+      .then((links) => projects.update(projectId, { planning: null, lastDependencyRun: { at: new Date().toISOString(), added: applyDependencies(projectId, links) } }))
+      .catch((error) => projects.update(projectId, { planning: null, planningError: error.message }));
+    return;
+  }
   const task = kind === 'questions'
     ? generateQuestions(project).then((questions) => ({
         questions: questions.map((q) => ({ q, a: '' })),
@@ -207,7 +232,7 @@ app.post('/api/projects/:id/plan', (req, res) => {
   const project = projects.find(req.params.id);
   if (!project) return res.status(404).json({ error: 'Project not found' });
   if (project.planning) return res.status(409).json({ error: 'Claude is already working on this project' });
-  const kind = req.body?.kind === 'stories' ? 'stories' : 'questions';
+  const kind = ['stories', 'dependencies'].includes(req.body?.kind) ? req.body.kind : 'questions';
   if (req.body?.questions) projects.update(project.id, { questions: req.body.questions });
   plan(project.id, kind);
   res.json(projects.find(project.id));

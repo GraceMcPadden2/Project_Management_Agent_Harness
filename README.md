@@ -27,6 +27,7 @@ A lightweight project manager for coding agents. Describe a project, let Claude 
 
 A story can depend on other stories. It shows **🔒 Waiting on N** until every story it depends on is accepted, and then **✓ Ready**.
 - When Claude generates stories for a project, it marks which earlier stories each one builds on. The review step shows these as "after #2".
+- For stories that already exist, press **Infer dependencies** on a project. Claude reads the repo and links the project's backlog stories, keeping any links you added yourself.
 - In a story's detail view, use **Depends on** to add or remove dependencies. Harness rejects links that would create a cycle.
 - **Start the agent automatically once all of these are accepted** starts the agent as soon as the last dependency is accepted, whether you accept it manually or its PR merges.
 - On the project review step, **Start agents now** starts the stories that have no dependencies right away and queues the others the same way.

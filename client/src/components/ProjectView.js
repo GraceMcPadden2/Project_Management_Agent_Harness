@@ -32,6 +32,9 @@ function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateS
           </button>
           {!inSetup && (
             <>
+              <button className="btn-secondary" onClick={() => onPlan('dependencies')} title="Have Claude link stories that build on each other">
+                Infer dependencies
+              </button>
               <button className="btn-secondary" onClick={() => onPlan('stories')}>
                 Plan more stories
               </button>
@@ -63,6 +66,8 @@ function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateS
           ))}
         </div>
       )}
+
+      {!inSetup && project.planningError && <div className="banner-error inline">{project.planningError}</div>}
 
       {inSetup ? (
         <div className="panel">
