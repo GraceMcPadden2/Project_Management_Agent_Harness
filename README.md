@@ -1,17 +1,26 @@
 # ⚙️ Harness - AI Project Management Dashboard
 
-A lightweight Kanban board where each story is worked by a headless Claude Code agent. Pick a GitHub repo, write a story, and Harness runs the agent on its own branch, streams its progress live, and opens a pull request when it finishes.
+A lightweight project manager for coding agents. Describe a project, let Claude refine the goals with you and draft user stories, then each story is worked by a headless Claude Code agent on its own branch, with live progress and a pull request at the end.
 
 ## How it works
 
-1. **Sign in with GitHub** (github.com only) and pick a repository at the top of the page.
-2. **Create a story.** With "Start agent immediately" checked, an agent starts right away; otherwise press **▶ Start agent** on the card.
-3. The server clones the repo to `~/.harness/repos/`, creates a git worktree at `~/.harness/worktrees/<story-id>` on branch `harness/<title>-<id>`, and runs `claude -p` in it.
-4. The card and detail view show live progress:
+### Projects
+
+1. **Sign in with GitHub** (github.com only) from the sidebar.
+2. **+ New project:** give it a name and your goals, then pick one of your repos or create a new one (created with a README so agents have a branch to start from).
+3. **Refine the goals:** Claude reads the repo (read-only) and asks 3-6 clarifying questions. Answer what you can, or ask for different questions.
+4. **Review user stories:** Claude writes a short brief and 4-10 ordered stories with acceptance criteria. Edit titles and details, untick any you don't want, then add them to the backlog, optionally starting an agent on each right away.
+5. The project's board lives in the sidebar under **Projects**. Use **Plan more stories** later to have Claude draft the next batch without repeating existing ones, or **+ New Story** to add one by hand.
+
+### Agents
+
+1. Press **▶ Start agent** on a story, or create it with "Start agent immediately".
+2. The server clones the repo to `~/.harness/repos/`, creates a git worktree at `~/.harness/worktrees/<story-id>` on branch `harness/<title>-<id>`, and runs `claude -p` in it.
+3. The card and detail view show live progress:
    - **Progress %** comes from the agent's todo list (completed / total), plus any `percentComplete` the agent reports.
    - **Live log** streams Claude's messages and every tool call (file edits, shell commands).
-5. When Claude finishes, Harness commits any leftover changes, pushes the branch, opens a PR, and moves the story to **Done** with the PR link.
-6. **Request changes:** open a story, describe what to fix, and press **Send changes**. The agent reruns on the same branch and the existing PR updates.
+4. When Claude finishes, Harness commits any leftover changes, pushes the branch, opens a PR, and moves the story to **Done** with the PR link.
+5. **Request changes:** open a story, describe what to fix, and press **Send changes**. The agent reruns on the same branch and the existing PR updates.
 
 ## Setup
 
@@ -65,6 +74,12 @@ MCP tools that come with plugins are not pre-approved; add them to `ALLOWED_TOOL
 | GET | `/api/auth/status` | Signed-in `gh` accounts |
 | POST | `/api/auth/login` | Start GitHub device login; returns `{ code, url }` |
 | GET | `/api/repos` | Your github.com repositories |
+| GET | `/api/projects` | All projects |
+| POST | `/api/projects` | Create `{ name, goals, repo }` or `{ name, goals, newRepo: { name, isPrivate } }`; starts drafting questions |
+| PATCH | `/api/projects/:id` | Update `name`, `goals`, `questions`, `draftStories`, or `stage` |
+| DELETE | `/api/projects/:id` | Delete a project (its stories move to All stories) |
+| POST | `/api/projects/:id/plan` | `{ kind: "questions" \| "stories", questions? }`: have Claude draft questions or stories |
+| POST | `/api/projects/:id/accept` | `{ stories, autoStart }`: add reviewed stories to the backlog |
 | GET | `/api/stories` | All stories |
 | POST | `/api/stories` | Create `{ title, description, repo, autoStart }` |
 | PATCH | `/api/stories/:id` | Update fields |
@@ -83,12 +98,17 @@ Manual progress updates still work through the helper script:
 
 ```
 server/
-  index.js          Express API and story storage (stories.json)
-  agentRunner.js    Clone, worktree, headless Claude run, push, PR
+  index.js          Express API; stories.json and projects.json storage
+  agentRunner.js    Clone, worktree, headless Claude run, push, PR, repo creation
+  planner.js        Read-only Claude runs that draft questions and stories
   githubAuth.js     gh auth status and device-flow sign-in
 client/src/
-  App.js            Header (sign-in, repo picker), new story form
+  App.js            Layout, data polling, view switching
   components/
+    Sidebar.js      Projects list, All stories, GitHub sign-in
+    NewProject.js   Name, goals, existing or new repo
+    ProjectSetup.js Clarifying questions and story review
+    ProjectView.js  Project header and board
     KanbanBoard.js, KanbanColumn.js, StoryCard.js
     StoryDetail.js  Live log, agent plan, request-changes form
 ```

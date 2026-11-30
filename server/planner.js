@@ -1,0 +1,104 @@
+const { spawn } = require('child_process');
+const { CLAUDE_BIN, ensureClone } = require('./agentRunner');
+
+function runStructured(prompt, schema, cwd) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(
+      CLAUDE_BIN,
+      [
+        '-p', prompt,
+        '--output-format', 'json',
+        '--json-schema', JSON.stringify(schema),
+        '--allowedTools', 'Read', 'Glob', 'Grep',
+        '--disallowedTools', 'Bash', 'Edit', 'Write',
+      ],
+      { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: process.env }
+    );
+    let stdout = '';
+    let stderr = '';
+    proc.stdout.on('data', (d) => { stdout += d; });
+    proc.stderr.on('data', (d) => { stderr += d; });
+    proc.on('error', (err) => reject(new Error(`Could not start Claude CLI (${CLAUDE_BIN}): ${err.message}`)));
+    proc.on('close', () => {
+      let msg;
+      try {
+        msg = JSON.parse(stdout);
+      } catch {
+        return reject(new Error(`Claude returned no result${stderr ? `: ${stderr.trim().slice(0, 300)}` : ''}`));
+      }
+      if (msg.is_error || !msg.structured_output) return reject(new Error(msg.result || 'Claude did not return structured output'));
+      resolve(msg.structured_output);
+    });
+  });
+}
+
+const projectHeader = (project) => [
+  `Project: ${project.name}`,
+  `Repository: ${project.repo} (the current directory is a checkout of its default branch; it may be nearly empty)`,
+  ``,
+  `Goals from the project owner:`,
+  project.goals,
+];
+
+const QUESTIONS_SCHEMA = {
+  type: 'object',
+  properties: { questions: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 6 } },
+  required: ['questions'],
+};
+
+async function generateQuestions(project) {
+  const cwd = await ensureClone(project.repo);
+  const prompt = [
+    `You are helping plan a software project before any code is written.`,
+    ``,
+    ...projectHeader(project),
+    ``,
+    `Skim the repository with Read, Glob, and Grep to understand what already exists.`,
+    `Then ask 3 to 6 clarifying questions whose answers would most change what gets built or how the work is split into user stories.`,
+    `Skip anything the goals or the repository already answer. Each question should be answerable in a sentence or two.`,
+  ].join('\n');
+  const { questions } = await runStructured(prompt, QUESTIONS_SCHEMA, cwd);
+  return questions;
+}
+
+const STORIES_SCHEMA = {
+  type: 'object',
+  properties: {
+    brief: { type: 'string' },
+    stories: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 12,
+      items: {
+        type: 'object',
+        properties: { title: { type: 'string' }, description: { type: 'string' } },
+        required: ['title', 'description'],
+      },
+    },
+  },
+  required: ['brief', 'stories'],
+};
+
+async function generateStories(project, existingStories) {
+  const cwd = await ensureClone(project.repo);
+  const answered = (project.questions || []).filter((q) => q.a?.trim());
+  const prompt = [
+    `You are planning work for autonomous coding agents.`,
+    ``,
+    ...projectHeader(project),
+    ``,
+    ...(answered.length ? [`Clarifications:`, ...answered.map((q) => `Q: ${q.q}\nA: ${q.a}`), ``] : []),
+    ...(existingStories.length
+      ? [`Stories that already exist for this project (do not duplicate them):`, ...existingStories.map((s) => `- ${s.title} [${s.status}]`), ``]
+      : []),
+    `Skim the repository with Read, Glob, and Grep so the stories fit the existing code.`,
+    `Break the remaining work into 4 to 10 user stories. Each story is implemented by one agent as one pull request against this repository, so:`,
+    `- it must be self-contained and small enough for a single focused PR;`,
+    `- order them so earlier stories never depend on later ones.`,
+    `Title: short and imperative. Description: "As a <user>, I want <capability> so that <benefit>.", then "Acceptance criteria:" as a bulleted list, then brief implementation notes if useful.`,
+    `Also write "brief": 2-3 sentences summarizing the refined project goals.`,
+  ].join('\n');
+  return runStructured(prompt, STORIES_SCHEMA, cwd);
+}
+
+module.exports = { generateQuestions, generateStories };

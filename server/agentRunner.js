@@ -8,6 +8,7 @@ const { authStatus } = require('./githubAuth');
 const HARNESS_HOME = process.env.HARNESS_HOME || path.join(os.homedir(), '.harness');
 const CLAUDE_BIN = process.env.CLAUDE_BIN || 'claude';
 const GITHUB_HOST = 'github.com';
+const GH_ENV = { ...process.env, GH_HOST: GITHUB_HOST };
 const API_URL = `http://localhost:${process.env.PORT || 3001}/api`;
 const ALLOWED_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'TodoWrite', 'Skill'];
 
@@ -31,7 +32,7 @@ async function listRepos() {
   if (accounts.some((a) => a.host === GITHUB_HOST)) {
     const host = GITHUB_HOST;
     const out = await run('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,url,isPrivate,updatedAt'], {
-      env: { ...process.env, GH_HOST: host },
+      env: GH_ENV,
     }).catch(() => '[]');
     for (const r of JSON.parse(out)) {
       repos.push({ id: `${host}/${r.nameWithOwner}`, host, name: r.nameWithOwner, url: r.url, isPrivate: r.isPrivate, updatedAt: r.updatedAt });
@@ -44,25 +45,59 @@ const formatTokens = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
 
 const slugify =(s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'story';
 
-async function prepareWorktree(story) {
-  const repoDir = path.join(HARNESS_HOME, 'repos', story.repo.replace(/\//g, '__'));
-  const worktree = path.join(HARNESS_HOME, 'worktrees', story.id);
-  const branch = story.branch || `harness/${slugify(story.title)}-${story.id.slice(0, 8)}`;
+const repoLocks = new Map();
 
+function withRepoLock(repo, fn) {
+  const prev = repoLocks.get(repo) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  repoLocks.set(repo, next.catch(() => {}));
+  return next;
+}
+
+const repoDirFor = (repo) => path.join(HARNESS_HOME, 'repos', repo.replace(/\//g, '__'));
+
+async function syncClone(repo) {
+  const repoDir = repoDirFor(repo);
   if (!fs.existsSync(repoDir)) {
     fs.mkdirSync(path.dirname(repoDir), { recursive: true });
-    await run('gh', ['repo', 'clone', story.repo, repoDir]);
+    await run('gh', ['repo', 'clone', repo, repoDir], { env: GH_ENV });
   }
   await run('git', ['-C', repoDir, 'fetch', 'origin']);
   await run('git', ['-C', repoDir, 'remote', 'set-head', 'origin', '--auto']);
   const baseBranch = (await run('git', ['-C', repoDir, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])).replace(/^origin\//, '');
+  return { repoDir, baseBranch };
+}
 
-  if (!fs.existsSync(worktree)) {
-    fs.mkdirSync(path.dirname(worktree), { recursive: true });
-    const branchExists = await run('git', ['-C', repoDir, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).then(() => true, () => false);
-    await run('git', ['-C', repoDir, 'worktree', 'add', ...(branchExists ? [worktree, branch] : ['-b', branch, worktree, `origin/${baseBranch}`])]);
-  }
-  return { worktree, branch, baseBranch };
+function ensureClone(repo) {
+  return withRepoLock(repo, async () => {
+    const { repoDir, baseBranch } = await syncClone(repo);
+    await run('git', ['-C', repoDir, 'checkout', '--detach', `origin/${baseBranch}`]);
+    return repoDir;
+  });
+}
+
+function prepareWorktree(story) {
+  return withRepoLock(story.repo, async () => {
+    const { repoDir, baseBranch } = await syncClone(story.repo);
+    const worktree = path.join(HARNESS_HOME, 'worktrees', story.id);
+    const branch = story.branch || `harness/${slugify(story.title)}-${story.id.slice(0, 8)}`;
+
+    if (!fs.existsSync(worktree)) {
+      fs.mkdirSync(path.dirname(worktree), { recursive: true });
+      const branchExists = await run('git', ['-C', repoDir, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).then(() => true, () => false);
+      await run('git', ['-C', repoDir, 'worktree', 'add', ...(branchExists ? [worktree, branch] : ['-b', branch, worktree, `origin/${baseBranch}`])]);
+    }
+    return { worktree, branch, baseBranch };
+  });
+}
+
+async function createRepo({ name, description, isPrivate }) {
+  const args = ['repo', 'create', name, isPrivate ? '--private' : '--public', '--add-readme'];
+  if (description) args.push('--description', description.slice(0, 350));
+  const url = (await run('gh', args, { env: GH_ENV })).split('\n').pop();
+  const match = url.match(/github\.com\/([^/\s]+\/[^/\s]+)/);
+  if (!match) throw new Error(`Unexpected output from gh repo create: ${url}`);
+  return `${GITHUB_HOST}/${match[1]}`;
 }
 
 function buildPrompt(story, feedback) {
@@ -193,4 +228,4 @@ function stopAgent(id) {
   return true;
 }
 
-module.exports = { listRepos, startAgent, stopAgent, isRunning: (id) => running.has(id) };
+module.exports = { listRepos, createRepo, ensureClone, startAgent, stopAgent, run, CLAUDE_BIN };

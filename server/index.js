@@ -3,8 +3,9 @@ const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
 const { v4: uuidv4 } = require('uuid');
-const { listRepos, startAgent, stopAgent } = require('./agentRunner');
+const { listRepos, createRepo, startAgent, stopAgent } = require('./agentRunner');
 const { authStatus, startLogin } = require('./githubAuth');
+const { generateQuestions, generateStories } = require('./planner');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -13,40 +14,83 @@ const MAX_LOGS = 400;
 app.use(cors());
 app.use(express.json());
 
-const storiesFile = path.join(__dirname, 'stories.json');
-if (!fs.existsSync(storiesFile)) fs.writeFileSync(storiesFile, '[]');
-
-const readStories = () => JSON.parse(fs.readFileSync(storiesFile, 'utf8'));
-const writeStories = (stories) => fs.writeFileSync(storiesFile, JSON.stringify(stories, null, 2));
-const findStory = (id) => readStories().find((s) => s.id === id);
-
-function updateStory(id, updates) {
-  let updated = null;
-  const stories = readStories().map((s) => {
-    if (s.id !== id) return s;
-    updated = { ...s, ...updates, updatedAt: new Date().toISOString() };
-    return updated;
-  });
-  writeStories(stories);
-  return updated;
+function jsonStore(name) {
+  const file = path.join(__dirname, name);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, '[]');
+  const all = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const save = (items) => fs.writeFileSync(file, JSON.stringify(items, null, 2));
+  return {
+    all,
+    save,
+    find: (id) => all().find((item) => item.id === id),
+    update(id, updates) {
+      let updated = null;
+      save(all().map((item) => {
+        if (item.id !== id) return item;
+        updated = { ...item, ...updates, updatedAt: new Date().toISOString() };
+        return updated;
+      }));
+      return updated;
+    },
+  };
 }
 
+const stories = jsonStore('stories.json');
+const projects = jsonStore('projects.json');
+
 function appendLog(id, msg) {
-  const story = findStory(id);
+  const story = stories.find(id);
   if (!story) return;
   const logs = [...(story.logs || []), { t: new Date().toISOString(), msg }].slice(-MAX_LOGS);
-  updateStory(id, { logs });
+  stories.update(id, { logs });
 }
 
 const ACTIVE = ['preparing', 'running', 'publishing'];
-writeStories(readStories().map((s) => (ACTIVE.includes(s.agentStatus) ? { ...s, agentStatus: 'interrupted' } : s)));
+stories.save(stories.all().map((s) => (ACTIVE.includes(s.agentStatus) ? { ...s, agentStatus: 'interrupted' } : s)));
+projects.save(projects.all().map((p) => (p.planning ? { ...p, planning: null, planningError: 'Interrupted by a server restart. Try again.' } : p)));
 
 async function launch(story, feedback) {
   await startAgent(story, {
     feedback,
     log: (msg) => appendLog(story.id, msg),
-    update: (updates) => updateStory(story.id, updates),
+    update: (updates) => stories.update(story.id, updates),
   });
+}
+
+function createStory({ title, description, repo = null, projectId = null }) {
+  const now = new Date().toISOString();
+  const story = {
+    id: uuidv4(), title, description, status: 'backlog', repo, projectId,
+    agent: 'claude', prLink: null, logs: [], createdAt: now, updatedAt: now,
+  };
+  stories.save([...stories.all(), story]);
+  return story;
+}
+
+async function launchQuietly(story) {
+  try {
+    await launch(story);
+  } catch (error) {
+    appendLog(story.id, `❌ ${error.message}`);
+  }
+}
+
+function plan(projectId, kind) {
+  projects.update(projectId, { planning: kind, planningError: null });
+  const project = projects.find(projectId);
+  const task = kind === 'questions'
+    ? generateQuestions(project).then((questions) => ({
+        questions: questions.map((q) => ({ q, a: '' })),
+        stage: 'questions',
+      }))
+    : generateStories(project, stories.all().filter((s) => s.projectId === projectId)).then(({ brief, stories: drafts }) => ({
+        brief,
+        draftStories: drafts.map((d) => ({ id: uuidv4(), ...d })),
+        stage: 'stories',
+      }));
+  task
+    .then((updates) => projects.update(projectId, { ...updates, planning: null }))
+    .catch((error) => projects.update(projectId, { planning: null, planningError: error.message }));
 }
 
 app.get('/api/auth/status', async (req, res) => {
@@ -69,46 +113,98 @@ app.get('/api/repos', async (req, res) => {
   }
 });
 
+app.get('/api/projects', (req, res) => {
+  res.json(projects.all());
+});
+
+app.post('/api/projects', async (req, res) => {
+  const { name, goals, repo, newRepo } = req.body;
+  if (!name?.trim() || !goals?.trim()) return res.status(400).json({ error: 'Name and goals are required' });
+  if (!repo && !newRepo?.name?.trim()) return res.status(400).json({ error: 'Pick a repository or name a new one' });
+
+  let repoId = repo;
+  try {
+    if (newRepo) repoId = await createRepo({ name: newRepo.name.trim(), description: name.trim(), isPrivate: newRepo.isPrivate !== false });
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
+  }
+
+  const now = new Date().toISOString();
+  const project = {
+    id: uuidv4(), name: name.trim(), goals: goals.trim(), repo: repoId,
+    stage: 'questions', planning: null, planningError: null,
+    questions: [], brief: null, draftStories: [], createdAt: now, updatedAt: now,
+  };
+  projects.save([...projects.all(), project]);
+  plan(project.id, 'questions');
+  res.status(201).json(projects.find(project.id));
+});
+
+app.patch('/api/projects/:id', (req, res) => {
+  const { name, goals, questions, draftStories, stage } = req.body;
+  const updates = Object.fromEntries(Object.entries({ name, goals, questions, draftStories, stage }).filter(([, v]) => v !== undefined));
+  const updated = projects.update(req.params.id, updates);
+  if (!updated) return res.status(404).json({ error: 'Project not found' });
+  res.json(updated);
+});
+
+app.delete('/api/projects/:id', (req, res) => {
+  projects.save(projects.all().filter((p) => p.id !== req.params.id));
+  stories.save(stories.all().map((s) => (s.projectId === req.params.id ? { ...s, projectId: null } : s)));
+  res.status(204).send();
+});
+
+app.post('/api/projects/:id/plan', (req, res) => {
+  const project = projects.find(req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  if (project.planning) return res.status(409).json({ error: 'Claude is already working on this project' });
+  const kind = req.body?.kind === 'stories' ? 'stories' : 'questions';
+  if (req.body?.questions) projects.update(project.id, { questions: req.body.questions });
+  plan(project.id, kind);
+  res.json(projects.find(project.id));
+});
+
+app.post('/api/projects/:id/accept', async (req, res) => {
+  const project = projects.find(req.params.id);
+  if (!project) return res.status(404).json({ error: 'Project not found' });
+  const accepted = (req.body?.stories || []).filter((s) => s.title?.trim());
+  if (!accepted.length) return res.status(400).json({ error: 'No stories to add' });
+
+  const created = accepted.map((s) => createStory({ title: s.title.trim(), description: s.description, repo: project.repo, projectId: project.id }));
+  projects.update(project.id, { stage: 'active', draftStories: [] });
+  if (req.body.autoStart) for (const story of created) await launchQuietly(story);
+  res.status(201).json(created);
+});
+
 app.get('/api/stories', (req, res) => {
-  res.json(readStories());
+  res.json(stories.all());
 });
 
 app.post('/api/stories', async (req, res) => {
-  const { title, description, status = 'backlog', repo = null, autoStart = false } = req.body;
+  const { title, description, projectId = null, autoStart = false } = req.body;
   if (!title?.trim()) return res.status(400).json({ error: 'Title is required' });
+  const repo = req.body.repo || (projectId && projects.find(projectId)?.repo) || null;
 
-  const now = new Date().toISOString();
-  const story = {
-    id: uuidv4(), title, description, status, repo,
-    agent: 'claude', prLink: null, logs: [], createdAt: now, updatedAt: now,
-  };
-  writeStories([...readStories(), story]);
-
-  if (autoStart && repo) {
-    try {
-      await launch(story);
-    } catch (error) {
-      appendLog(story.id, `❌ ${error.message}`);
-    }
-  }
-  res.status(201).json(findStory(story.id));
+  const story = createStory({ title, description, repo, projectId });
+  if (autoStart && repo) await launchQuietly(story);
+  res.status(201).json(stories.find(story.id));
 });
 
 app.patch('/api/stories/:id', (req, res) => {
-  const updated = updateStory(req.params.id, req.body);
+  const updated = stories.update(req.params.id, req.body);
   if (!updated) return res.status(404).json({ error: 'Story not found' });
   res.json(updated);
 });
 
 app.delete('/api/stories/:id', (req, res) => {
   stopAgent(req.params.id);
-  writeStories(readStories().filter((s) => s.id !== req.params.id));
+  stories.save(stories.all().filter((s) => s.id !== req.params.id));
   res.status(204).send();
 });
 
 app.post('/api/stories/:id/progress', (req, res) => {
   const { id } = req.params;
-  const story = findStory(id);
+  const story = stories.find(id);
   if (!story) return res.status(404).json({ error: 'Story not found' });
 
   const { status, notes, prLink, percentComplete } = req.body;
@@ -120,22 +216,22 @@ app.post('/api/stories/:id/progress', (req, res) => {
   if (status === 'in-progress' && !story.startedAt) updates.startedAt = new Date().toISOString();
   if (status === 'done' && !story.completedAt) updates.completedAt = new Date().toISOString();
 
-  updateStory(id, updates);
+  stories.update(id, updates);
   if (notes) appendLog(id, `📈 ${percentComplete !== undefined ? `${percentComplete}% · ` : ''}${notes}`);
-  res.json(findStory(id));
+  res.json(stories.find(id));
 });
 
 app.post('/api/stories/:id/start-session', async (req, res) => {
-  const story = findStory(req.params.id);
+  const story = stories.find(req.params.id);
   if (!story) return res.status(404).json({ error: 'Story not found' });
 
   const feedback = req.body?.feedback?.trim();
   if (feedback) {
-    updateStory(story.id, { status: 'in-progress', percentComplete: 0, completedAt: null, todos: [] });
+    stories.update(story.id, { status: 'in-progress', percentComplete: 0, completedAt: null, todos: [] });
     appendLog(story.id, `📝 Requested changes: ${feedback}`);
   }
   try {
-    await launch(findStory(story.id), feedback);
+    await launch(stories.find(story.id), feedback);
     res.json({ success: true });
   } catch (error) {
     res.status(400).json({ error: error.message });

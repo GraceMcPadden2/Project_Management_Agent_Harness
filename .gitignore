@@ -9,3 +9,4 @@ dist/
 server/stories.json
 client/build/
 client/.env.local
+server/projects.json

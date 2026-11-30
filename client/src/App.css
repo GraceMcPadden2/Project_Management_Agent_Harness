@@ -4,66 +4,24 @@
   color: #e2e8f0;
 }
 
-.app-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.app-shell {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+}
+
+.app-main {
   padding: 2rem;
-  border-bottom: 1px solid rgba(226, 232, 240, 0.1);
-  background: rgba(15, 23, 42, 0.8);
+  min-width: 0;
 }
 
-.header-content h1 {
-  font-size: 2rem;
-  margin-bottom: 0.5rem;
-}
-
-.header-content p {
-  color: #94a3b8;
-  font-size: 0.875rem;
-}
-
-.header-actions {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.repo-select {
-  padding: 0.7rem 0.9rem;
-  max-width: 320px;
-  background: rgba(15, 23, 42, 0.8);
-  color: #e2e8f0;
-  border: 1px solid rgba(226, 232, 240, 0.2);
-  border-radius: 0.5rem;
-  font-size: 0.875rem;
-  cursor: pointer;
-}
-
-@media (max-width: 640px) {
-  .app-header {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 1rem;
-    padding: 1.25rem 1rem;
+@media (max-width: 860px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .header-actions {
-    justify-content: stretch;
+  .app-main {
+    padding: 1rem;
   }
-
-  .repo-select {
-    flex: 1 1 100%;
-    min-width: 0;
-    max-width: none;
-  }
-}
-
-.repo-select:focus {
-  outline: none;
-  border-color: #3b82f6;
 }
 
 .github-user {
@@ -72,7 +30,7 @@
 }
 
 .btn-github {
-  padding: 0.75rem 1.25rem;
+  padding: 0.6rem 1rem;
   background: #f8fafc;
   color: #0f172a;
   border: none;
@@ -83,6 +41,38 @@
 
 .btn-github:hover {
   background: #e2e8f0;
+}
+
+.repo-select {
+  padding: 0.7rem 0.9rem;
+  background: rgba(15, 23, 42, 0.8);
+  color: #e2e8f0;
+  border: 1px solid rgba(226, 232, 240, 0.2);
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.repo-select:focus {
+  outline: none;
+  border-color: #3b82f6;
+}
+
+.banner-error {
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #fca5a5;
+  font-size: 0.875rem;
+}
+
+.banner-error.inline {
+  margin-bottom: 1rem;
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .login-card {
@@ -121,29 +111,6 @@
   text-decoration: none;
 }
 
-.banner-error {
-  margin: 1rem 2rem 0;
-  padding: 0.75rem 1rem;
-  border-radius: 0.5rem;
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  color: #fca5a5;
-  font-size: 0.875rem;
-}
-
-.new-story-repo {
-  font-size: 0.875rem;
-  color: #94a3b8;
-}
-
-.new-story-repo strong {
-  color: #e2e8f0;
-}
-
-.new-story-repo .warn {
-  color: #fbbf24;
-}
-
 .autostart-toggle {
   display: flex;
   align-items: center;
@@ -154,13 +121,8 @@
   cursor: pointer;
 }
 
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .btn-new-story {
-  padding: 0.75rem 1.5rem;
+  padding: 0.6rem 1.1rem;
   background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
   color: white;
   border: none;
@@ -171,13 +133,12 @@
 }
 
 .btn-new-story:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 20px rgba(59, 130, 246, 0.3);
+  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.3);
 }
 
 .new-story-modal {
-  margin: 2rem;
-  padding: 2rem;
+  margin-bottom: 1.5rem;
+  padding: 1.5rem;
   background: rgba(30, 41, 59, 0.8);
   border: 1px solid rgba(226, 232, 240, 0.1);
   border-radius: 1rem;
@@ -206,6 +167,7 @@
   border-radius: 0.5rem;
   color: #e2e8f0;
   font-family: inherit;
+  font-size: 0.95rem;
   transition: border-color 0.2s;
 }
 
@@ -223,32 +185,44 @@
 
 .modal-actions {
   display: flex;
-  gap: 1rem;
+  gap: 0.75rem;
   justify-content: flex-end;
+  align-items: center;
+}
+
+.modal-actions.wrap {
+  flex-wrap: wrap;
 }
 
 .btn-primary {
-  padding: 0.75rem 1.5rem;
+  padding: 0.7rem 1.3rem;
   background: #3b82f6;
   color: white;
   border: none;
   border-radius: 0.5rem;
   cursor: pointer;
   font-weight: 600;
+  font-size: 0.9rem;
   transition: all 0.2s;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   background: #2563eb;
 }
 
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .btn-secondary {
-  padding: 0.75rem 1.5rem;
+  padding: 0.7rem 1.1rem;
   background: transparent;
-  color: #94a3b8;
+  color: #cbd5e1;
   border: 1px solid rgba(226, 232, 240, 0.2);
   border-radius: 0.5rem;
   cursor: pointer;
+  font-size: 0.9rem;
   transition: all 0.2s;
 }
 
@@ -256,8 +230,21 @@
   border-color: rgba(226, 232, 240, 0.4);
 }
 
-.app-main {
-  padding: 2rem;
+.btn-link {
+  background: none;
+  border: none;
+  color: #93c5fd;
+  cursor: pointer;
+  font-size: 0.875rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.btn-link:hover {
+  text-decoration: underline;
+}
+
+.btn-link.danger {
+  color: #f87171;
 }
 
 .app-loading {

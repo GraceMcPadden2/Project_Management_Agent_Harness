@@ -2,53 +2,58 @@ import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import KanbanBoard from './components/KanbanBoard';
 import StoryDetail from './components/StoryDetail';
+import Sidebar from './components/Sidebar';
+import NewProject from './components/NewProject';
+import ProjectView from './components/ProjectView';
 import './App.css';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001/api';
-const REPO_KEY = 'harness.selectedRepo';
+const VIEW_KEY = 'harness.view';
 
-const loadRepo = () => {
+const loadView = () => {
   try {
-    return localStorage.getItem(REPO_KEY) || '';
+    return localStorage.getItem(VIEW_KEY) || 'all';
   } catch {
-    return '';
+    return 'all';
   }
 };
 
+const errorText = (error, fallback) => error.response?.data?.error || fallback;
+
 function App() {
   const [stories, setStories] = useState([]);
+  const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [repos, setRepos] = useState([]);
   const [reposError, setReposError] = useState(null);
-  const [selectedRepo, setSelectedRepo] = useState(loadRepo);
-  const [showNewStory, setShowNewStory] = useState(false);
-  const [newStoryForm, setNewStoryForm] = useState({ title: '', description: '', autoStart: true });
+  const [view, setView] = useState(loadView);
   const [openStoryId, setOpenStoryId] = useState(null);
   const [githubUser, setGithubUser] = useState(undefined);
   const [login, setLogin] = useState(null);
 
-  const fetchStories = useCallback(async () => {
+  const fetchAll = useCallback(async () => {
     try {
-      const response = await axios.get(`${API_URL}/stories`);
-      setStories(response.data);
+      const [s, p] = await Promise.all([axios.get(`${API_URL}/stories`), axios.get(`${API_URL}/projects`)]);
+      setStories(s.data);
+      setProjects(p.data);
       setLoading(false);
     } catch (error) {
-      console.error('Failed to fetch stories:', error);
+      console.error('Failed to fetch data:', error);
     }
   }, []);
 
   useEffect(() => {
-    fetchStories();
-    const interval = setInterval(fetchStories, 2000);
+    fetchAll();
+    const interval = setInterval(fetchAll, 2000);
     return () => clearInterval(interval);
-  }, [fetchStories]);
+  }, [fetchAll]);
 
   const fetchRepos = useCallback(() => {
     setReposError(null);
     axios
       .get(`${API_URL}/repos`)
       .then((res) => setRepos(res.data))
-      .catch((err) => setReposError(err.response?.data?.error || 'Could not load repositories'));
+      .catch((err) => setReposError(errorText(err, 'Could not load repositories')));
   }, []);
 
   const fetchAuth = useCallback(async () => {
@@ -74,153 +79,118 @@ function App() {
     return () => clearInterval(interval);
   }, [login, fetchAuth, fetchRepos]);
 
+  const selectView = (next) => {
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {}
+  };
+
   const startLogin = async () => {
     try {
       const res = await axios.post(`${API_URL}/auth/login`);
       setLogin(res.data);
     } catch (error) {
-      alert(error.response?.data?.error || 'Could not start GitHub sign-in');
+      alert(errorText(error, 'Could not start GitHub sign-in'));
     }
   };
 
-  const selectRepo = (repo) => {
-    setSelectedRepo(repo);
+  const request = async (fn, fallback) => {
     try {
-      localStorage.setItem(REPO_KEY, repo);
-    } catch {}
-  };
-
-  const handleCreateStory = async () => {
-    if (!newStoryForm.title.trim()) return;
-    try {
-      await axios.post(`${API_URL}/stories`, {
-        title: newStoryForm.title,
-        description: newStoryForm.description,
-        status: 'backlog',
-        repo: selectedRepo || null,
-        autoStart: newStoryForm.autoStart && !!selectedRepo,
-      });
-      setNewStoryForm({ title: '', description: '', autoStart: newStoryForm.autoStart });
-      setShowNewStory(false);
-      await fetchStories();
+      const result = await fn();
+      await fetchAll();
+      return result;
     } catch (error) {
-      alert(error.response?.data?.error || 'Failed to create story');
+      alert(errorText(error, fallback));
+      return null;
     }
   };
 
-  const callAgent = async (id, action, body) => {
-    try {
-      await axios.post(`${API_URL}/stories/${id}/${action}`, body);
-      await fetchStories();
-    } catch (error) {
-      alert(error.response?.data?.error || `Failed to ${action}`);
-    }
+  const createProject = async (body) => {
+    const res = await axios.post(`${API_URL}/projects`, body);
+    await fetchAll();
+    selectView(res.data.id);
+    if (body.newRepo) fetchRepos();
   };
 
-  const handleDeleteStory = async (id) => {
+  const deleteProject = async (project) => {
+    if (!window.confirm(`Delete project "${project.name}"? Its stories stay under All stories.`)) return;
+    await request(() => axios.delete(`${API_URL}/projects/${project.id}`), 'Failed to delete project');
+    selectView('all');
+  };
+
+  const deleteStory = async (id) => {
     const story = stories.find((s) => s.id === id);
     if (!window.confirm(`Delete "${story?.title}"?`)) return;
-    await axios.delete(`${API_URL}/stories/${id}`);
     if (openStoryId === id) setOpenStoryId(null);
-    await fetchStories();
+    await request(() => axios.delete(`${API_URL}/stories/${id}`), 'Failed to delete story');
+  };
+
+  const callAgent = (id, action, body) => request(() => axios.post(`${API_URL}/stories/${id}/${action}`, body), `Failed to ${action}`);
+
+  const boardProps = {
+    onOpen: setOpenStoryId,
+    onDelete: deleteStory,
+    onStart: (id) => callAgent(id, 'start-session'),
+    onStop: (id) => callAgent(id, 'stop-session'),
   };
 
   if (loading) {
     return <div className="app-loading">Loading Harness...</div>;
   }
 
-  const visibleStories = selectedRepo ? stories.filter((s) => s.repo === selectedRepo) : stories;
+  const project = projects.find((p) => p.id === view);
   const openStory = stories.find((s) => s.id === openStoryId);
+  const effectiveView = view === 'new' || project ? view : 'all';
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <div className="header-content">
-          <h1>⚙️ Harness</h1>
-          <p>AI Project Management</p>
-        </div>
-        <div className="header-actions">
-          {githubUser ? (
-            <>
-              <span className="github-user">@{githubUser}</span>
-              <select className="repo-select" value={selectedRepo} onChange={(e) => selectRepo(e.target.value)}>
-                <option value="">All repositories</option>
-                {repos.map((repo) => (
-                  <option key={repo.id} value={repo.id}>
-                    {repo.name}
-                    {repo.isPrivate ? ' 🔒' : ''}
-                  </option>
-                ))}
-              </select>
-            </>
-          ) : (
-            githubUser === null && (
-              <button className="btn-github" onClick={startLogin}>
-                Sign in with GitHub
-              </button>
-            )
-          )}
-          <button className="btn-new-story" onClick={() => setShowNewStory(!showNewStory)}>
-            + New Story
-          </button>
-        </div>
-      </header>
-      {reposError && <div className="banner-error">{reposError}</div>}
-
-      {showNewStory && (
-        <div className="new-story-modal">
-          <div className="new-story-repo">
-            {selectedRepo ? (
-              <>
-                Repository: <strong>{selectedRepo}</strong>
-              </>
-            ) : (
-              <span className="warn">Pick a repository at the top so the agent knows where to work.</span>
-            )}
-          </div>
-          <input
-            type="text"
-            placeholder="Story title..."
-            value={newStoryForm.title}
-            onChange={(e) => setNewStoryForm({ ...newStoryForm, title: e.target.value })}
-            className="input-title"
-            autoFocus
-          />
-          <textarea
-            placeholder="What should the agent build? Include acceptance criteria."
-            value={newStoryForm.description}
-            onChange={(e) => setNewStoryForm({ ...newStoryForm, description: e.target.value })}
-            className="input-description"
-          />
-          <div className="modal-actions">
-            <label className="autostart-toggle">
-              <input
-                type="checkbox"
-                checked={newStoryForm.autoStart}
-                disabled={!selectedRepo}
-                onChange={(e) => setNewStoryForm({ ...newStoryForm, autoStart: e.target.checked })}
-              />
-              Start agent immediately
-            </label>
-            <button className="btn-secondary" onClick={() => setShowNewStory(false)}>
-              Cancel
-            </button>
-            <button className="btn-primary" onClick={handleCreateStory}>
-              Create
-            </button>
-          </div>
-        </div>
-      )}
+    <div className="app app-shell">
+      <Sidebar projects={projects} stories={stories} view={effectiveView} onSelect={selectView} githubUser={githubUser} onSignIn={startLogin} />
 
       <main className="app-main">
-        <KanbanBoard
-          stories={visibleStories}
-          showRepo={!selectedRepo}
-          onOpen={setOpenStoryId}
-          onDelete={handleDeleteStory}
-          onStart={(id) => callAgent(id, 'start-session')}
-          onStop={(id) => callAgent(id, 'stop-session')}
-        />
+        {reposError && <div className="banner-error inline">{reposError}</div>}
+
+        {effectiveView === 'new' && <NewProject repos={repos} onCreate={createProject} />}
+
+        {project && (
+          <ProjectView
+            key={project.id}
+            project={project}
+            stories={stories.filter((s) => s.projectId === project.id)}
+            boardProps={boardProps}
+            onDeleteProject={() => deleteProject(project)}
+            onPlan={(kind, questions) =>
+              request(() => axios.post(`${API_URL}/projects/${project.id}/plan`, { kind, questions }), 'Could not start planning')
+            }
+            onSetStage={(stage) =>
+              request(
+                () => axios.patch(`${API_URL}/projects/${project.id}`, stage === 'active' ? { stage, draftStories: [] } : { stage }),
+                'Could not update project'
+              )
+            }
+            onAccept={(accepted, autoStart) =>
+              request(() => axios.post(`${API_URL}/projects/${project.id}/accept`, { stories: accepted, autoStart }), 'Could not add stories')
+            }
+            onCreateStory={(form) =>
+              request(
+                () => axios.post(`${API_URL}/stories`, { title: form.title, description: form.description, projectId: project.id, autoStart: form.autoStart }),
+                'Failed to create story'
+              )
+            }
+          />
+        )}
+
+        {effectiveView === 'all' && (
+          <>
+            <div className="project-header">
+              <div>
+                <h2>All stories</h2>
+                <span className="field-hint">Every story across your projects. Create stories from a project.</span>
+              </div>
+            </div>
+            <KanbanBoard stories={stories} showRepo {...boardProps} />
+          </>
+        )}
       </main>
 
       {login && (
