@@ -162,7 +162,15 @@ async function startAgent(story, { log, update, feedback }) {
       const ahead = Number(await run('git', ['-C', worktree, 'rev-list', '--count', `origin/${baseBranch}..HEAD`]));
       if (ahead === 0) throw new Error('Agent finished without making any changes');
 
-      await run('git', ['-C', worktree, 'push', '-u', 'origin', branch]);
+      await run('git', ['-C', worktree, 'push', '-u', 'origin', branch]).catch((error) => {
+        if (/without `workflow` scope/.test(error.message)) {
+          throw new Error(
+            'GitHub refused the push: this branch changes .github/workflows/ and your GitHub token lacks the "workflow" scope. ' +
+              'Run `gh auth refresh -h github.com -s workflow` in a terminal, then press Retry. The work is already committed on the branch.'
+          );
+        }
+        throw error;
+      });
       log(`⬆️ Pushed ${ahead} commit(s) to ${branch}`);
 
       let prLink = story.prLink;

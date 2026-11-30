@@ -20,7 +20,7 @@ function startLogin() {
   if (pending) return Promise.resolve({ code: pending.code, url: pending.url, host: pending.host });
 
   return new Promise((resolve, reject) => {
-    const proc = spawn('gh', ['auth', 'login', '--hostname', host, '--web', '--git-protocol', 'https', '--skip-ssh-key'], {
+    const proc = spawn('gh', ['auth', 'login', '--hostname', host, '--web', '--git-protocol', 'https', '--skip-ssh-key', '--scopes', 'workflow'], {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const state = { proc, host, code: null, url: null };
