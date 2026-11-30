@@ -4,13 +4,19 @@ import ProjectSetup from './ProjectSetup';
 import './Projects.css';
 
 function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateStory, onDeleteProject, onUpdateProject, boardProps }) {
-  const [showGoals, setShowGoals] = useState(false);
-  const [editing, setEditing] = useState(null);
+  // One panel under the header: null (closed), 'goals' (read) or 'edit'. Each button toggles its own mode.
+  const [panel, setPanel] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const toggle = (mode) => {
+    if (mode === 'edit' && panel !== 'edit') setDraft({ name: project.name, goals: project.goals });
+    setPanel(panel === mode ? null : mode);
+  };
+  const editing = panel === 'edit' && draft;
 
   const saveEdit = async () => {
-    if (!editing.name.trim() || !editing.goals.trim()) return;
-    const ok = await onUpdateProject({ name: editing.name.trim(), goals: editing.goals.trim() });
-    if (ok !== null) setEditing(null);
+    if (!draft.name.trim() || !draft.goals.trim()) return;
+    const ok = await onUpdateProject({ name: draft.name.trim(), goals: draft.goals.trim() });
+    if (ok !== null) setPanel('goals');
   };
   const [showNewStory, setShowNewStory] = useState(false);
   const [form, setForm] = useState({ title: '', description: '', autoStart: true });
@@ -34,17 +40,11 @@ function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateS
           </a>
         </div>
         <div className="project-actions">
-          <button className="btn-link" onClick={() => setShowGoals(!showGoals)}>
-            {showGoals ? 'Hide goals' : 'Goals'}
+          <button className={`btn-link ${panel === 'goals' ? 'active' : ''}`} onClick={() => toggle('goals')}>
+            {panel === 'goals' ? 'Hide goals' : 'Goals'}
           </button>
-          <button
-            className="btn-link"
-            onClick={() => {
-              setEditing({ name: project.name, goals: project.goals });
-              setShowGoals(true);
-            }}
-          >
-            ✎ Edit
+          <button className={`btn-link ${panel === 'edit' ? 'active' : ''}`} onClick={() => toggle('edit')}>
+            {panel === 'edit' ? 'Cancel edit' : '✎ Edit'}
           </button>
           {!inSetup && (
             <>
@@ -69,30 +69,30 @@ function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateS
         <div className="goals-box goals-edit">
           <label className="field">
             <span>Project name</span>
-            <input className="input-title" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+            <input className="input-title" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
           </label>
           <label className="field">
             <span>Goals and context</span>
             <textarea
               className="input-description goals-input"
-              value={editing.goals}
-              onChange={(e) => setEditing({ ...editing, goals: e.target.value })}
+              value={draft.goals}
+              onChange={(e) => setDraft({ ...draft, goals: e.target.value })}
               autoFocus
             />
           </label>
           <span className="field-hint">Claude uses these goals the next time you press Plan more stories or Infer dependencies. Existing stories don't change.</span>
           <div className="modal-actions">
-            <button className="btn-secondary" onClick={() => setEditing(null)}>
+            <button className="btn-secondary" onClick={() => setPanel(null)}>
               Cancel
             </button>
-            <button className="btn-primary" onClick={saveEdit} disabled={!editing.name.trim() || !editing.goals.trim()}>
+            <button className="btn-primary" onClick={saveEdit} disabled={!draft.name.trim() || !draft.goals.trim()}>
               Save
             </button>
           </div>
         </div>
       )}
 
-      {showGoals && !editing && (
+      {panel === 'goals' && (
         <div className="goals-box">
           <p>{project.goals}</p>
           {project.brief && (
