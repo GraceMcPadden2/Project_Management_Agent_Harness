@@ -40,7 +40,9 @@ async function listRepos() {
   return repos.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-const slugify = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'story';
+const formatTokens = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+
+const slugify =(s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'story';
 
 async function prepareWorktree(story) {
   const repoDir = path.join(HARNESS_HOME, 'repos', story.repo.replace(/\//g, '__'));
@@ -168,8 +170,10 @@ function runClaude(state, cwd, prompt, log, update) {
         }
       } else if (msg.type === 'result') {
         result = msg;
-        const cost = msg.total_cost_usd ? ` · $${msg.total_cost_usd.toFixed(2)}` : '';
-        log(`✅ Claude finished in ${Math.round((msg.duration_ms || 0) / 1000)}s${cost}`);
+        const u = msg.usage || {};
+        const input = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+        const tokens = input ? ` · ${formatTokens(input)} in / ${formatTokens(u.output_tokens || 0)} out tokens` : '';
+        log(`✅ Claude finished in ${Math.round((msg.duration_ms || 0) / 1000)}s${tokens}`);
       }
     });
     proc.stderr.on('data', (d) => { stderr += d; });
