@@ -9,7 +9,7 @@ const HARNESS_HOME = process.env.HARNESS_HOME || path.join(os.homedir(), '.harne
 const CLAUDE_BIN = process.env.CLAUDE_BIN || 'claude';
 const GITHUB_HOST = 'github.com';
 const API_URL = `http://localhost:${process.env.PORT || 3001}/api`;
-const ALLOWED_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'TodoWrite'];
+const ALLOWED_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'TodoWrite', 'Skill'];
 
 const running = new Map();
 

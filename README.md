@@ -47,7 +47,16 @@ Use **Sign in with GitHub** in the header, or run `gh auth login --hostname gith
 
 ## Agent permissions
 
-Agents run with `--permission-mode acceptEdits` and these tools pre-approved: `Bash, Read, Edit, Write, Glob, Grep, TodoWrite`. Because `Bash` is allowed, an agent can run any shell command as your user inside its worktree. Only point Harness at repositories and stories you trust.
+Agents run with `--permission-mode acceptEdits` and these tools pre-approved: `Bash, Read, Edit, Write, Glob, Grep, TodoWrite, Skill`. Because `Bash` is allowed, an agent can run any shell command as your user inside its worktree. Only point Harness at repositories and stories you trust.
+
+## Skills and plugins
+
+Agents are ordinary `claude -p` runs under your user, so they load the same skills and plugins you do:
+
+- **Every agent, every repo:** put a skill folder in `~/.claude/skills/<name>/SKILL.md`, or install a plugin with `claude plugin marketplace add owner/repo` followed by `claude plugin install <plugin>@<marketplace> --scope user`.
+- **One repo only:** commit skills to that repo under `.claude/skills/<name>/SKILL.md`, or run `claude plugin install ... --scope project` inside it.
+
+MCP tools that come with plugins are not pre-approved; add them to `ALLOWED_TOOLS` in `server/agentRunner.js` if an agent needs them.
 
 ## API
 
