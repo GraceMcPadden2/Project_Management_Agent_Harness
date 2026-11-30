@@ -106,6 +106,7 @@ function StoryDetail({ story, allStories, onClose, onStart, onStop, onRequestCha
   const [postToGithub, setPostToGithub] = useState(false);
   const [posting, setPosting] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [editing, setEditing] = useState(null);
   const logsRef = useRef(null);
   const active = isAgentActive(story);
   const logCount = story.logs?.length || 0;
@@ -146,23 +147,70 @@ function StoryDetail({ story, allStories, onClose, onStart, onStop, onRequestCha
     setFeedback('');
   };
 
+  const saveEdit = async () => {
+    if (!editing.title.trim()) return;
+    const ok = await onUpdate({ title: editing.title.trim(), description: editing.description });
+    if (ok !== null) setEditing(null);
+  };
+
   const addToFeedback = (c) => setFeedback((prev) => (prev.trim() ? `${prev.trimEnd()}\n${asFeedback(c)}` : asFeedback(c)));
 
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>{story.title}</h2>
+          {editing ? (
+            <input
+              className="input-title edit-title"
+              value={editing.title}
+              onChange={(e) => setEditing({ ...editing, title: e.target.value })}
+              autoFocus
+            />
+          ) : (
+            <h2>{story.title}</h2>
+          )}
+          {!editing && (
+            <button className="btn-link" onClick={() => setEditing({ title: story.title, description: story.description || '' })}>
+              ✎ Edit
+            </button>
+          )}
           <button className="btn-close" onClick={onClose}>
             ×
           </button>
         </div>
         <div className="modal-body">
-          {story.description && (
+          {editing ? (
             <div className="detail-section">
               <strong>Description</strong>
-              <p>{story.description}</p>
+              <textarea
+                className="feedback-input edit-description"
+                placeholder="What should the agent build? Include acceptance criteria."
+                value={editing.description}
+                onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+              />
+              {(active || story.branch) && (
+                <span className="field-hint">
+                  {active
+                    ? 'The agent is running with the old text. Your edits apply to its next run.'
+                    : 'Edits apply to the next agent run. The existing branch and PR keep their current title.'}
+                </span>
+              )}
+              <div className="feedback-buttons">
+                <button className="btn-secondary" onClick={() => setEditing(null)}>
+                  Cancel
+                </button>
+                <button className="btn-primary" onClick={saveEdit} disabled={!editing.title.trim()}>
+                  Save
+                </button>
+              </div>
             </div>
+          ) : (
+            story.description && (
+              <div className="detail-section">
+                <strong>Description</strong>
+                <p>{story.description}</p>
+              </div>
+            )
           )}
 
           <div className="detail-grid">

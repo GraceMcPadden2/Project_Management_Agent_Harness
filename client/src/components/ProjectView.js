@@ -3,8 +3,15 @@ import KanbanBoard from './KanbanBoard';
 import ProjectSetup from './ProjectSetup';
 import './Projects.css';
 
-function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateStory, onDeleteProject, boardProps }) {
+function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateStory, onDeleteProject, onUpdateProject, boardProps }) {
   const [showGoals, setShowGoals] = useState(false);
+  const [editing, setEditing] = useState(null);
+
+  const saveEdit = async () => {
+    if (!editing.name.trim() || !editing.goals.trim()) return;
+    const ok = await onUpdateProject({ name: editing.name.trim(), goals: editing.goals.trim() });
+    if (ok !== null) setEditing(null);
+  };
   const [showNewStory, setShowNewStory] = useState(false);
   const [form, setForm] = useState({ title: '', description: '', autoStart: true });
   const repoUrl = `https://${project.repo}`;
@@ -30,6 +37,15 @@ function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateS
           <button className="btn-link" onClick={() => setShowGoals(!showGoals)}>
             {showGoals ? 'Hide goals' : 'Goals'}
           </button>
+          <button
+            className="btn-link"
+            onClick={() => {
+              setEditing({ name: project.name, goals: project.goals });
+              setShowGoals(true);
+            }}
+          >
+            ✎ Edit
+          </button>
           {!inSetup && (
             <>
               <button className="btn-secondary" onClick={() => onPlan('dependencies')} title="Have Claude link stories that build on each other">
@@ -49,7 +65,34 @@ function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateS
         </div>
       </div>
 
-      {showGoals && (
+      {editing && (
+        <div className="goals-box goals-edit">
+          <label className="field">
+            <span>Project name</span>
+            <input className="input-title" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>Goals and context</span>
+            <textarea
+              className="input-description goals-input"
+              value={editing.goals}
+              onChange={(e) => setEditing({ ...editing, goals: e.target.value })}
+              autoFocus
+            />
+          </label>
+          <span className="field-hint">Claude uses these goals the next time you press Plan more stories or Infer dependencies. Existing stories don't change.</span>
+          <div className="modal-actions">
+            <button className="btn-secondary" onClick={() => setEditing(null)}>
+              Cancel
+            </button>
+            <button className="btn-primary" onClick={saveEdit} disabled={!editing.name.trim() || !editing.goals.trim()}>
+              Save
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showGoals && !editing && (
         <div className="goals-box">
           <p>{project.goals}</p>
           {project.brief && (

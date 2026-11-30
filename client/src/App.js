@@ -163,6 +163,7 @@ function App() {
             stories={stories.filter((s) => s.projectId === project.id)}
             boardProps={boardProps}
             onDeleteProject={() => deleteProject(project)}
+            onUpdateProject={(updates) => request(() => axios.patch(`${API_URL}/projects/${project.id}`, updates), 'Could not update project')}
             onPlan={(kind, questions) =>
               request(() => axios.post(`${API_URL}/projects/${project.id}/plan`, { kind, questions }), 'Could not start planning')
             }

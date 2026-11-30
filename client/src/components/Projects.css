@@ -449,3 +449,7 @@
   text-decoration: line-through;
   color: #64748b;
 }
+
+.goals-edit {
+  gap: 0.9rem;
+}
