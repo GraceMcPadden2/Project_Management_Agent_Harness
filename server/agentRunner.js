@@ -151,9 +151,21 @@ async function startAgent(story, { log, update, feedback }) {
       update({ branch, baseBranch, worktree, agentStatus: 'running' });
       log(`🌿 Branch ${branch} (from ${baseBranch})`);
 
-      const result = await runClaude(state, worktree, buildPrompt(story, feedback), log, update);
-      if (state.stopped) throw new Error('Stopped by user');
-      if (result.is_error) throw new Error(result.result || 'Claude reported an error');
+      const head = () => run('git', ['-C', worktree, 'rev-parse', 'HEAD']);
+      const clean = () => run('git', ['-C', worktree, 'status', '--porcelain']).then((out) => out === '');
+      // A previous run finished its work but failed to push or open the PR. Retry just that part, without re-running Claude.
+      const publishOnly = !feedback && story.pendingPublish && story.pendingPublish.head === (await head()) && (await clean());
+
+      let summary;
+      if (publishOnly) {
+        log('⏭️ Work is already committed from the last run. Skipping Claude and retrying the push and PR.');
+        summary = story.pendingPublish.summary;
+      } else {
+        const result = await runClaude(state, worktree, buildPrompt(story, feedback), log, update);
+        if (state.stopped) throw new Error('Stopped by user');
+        if (result.is_error) throw new Error(result.result || 'Claude reported an error');
+        summary = result.result;
+      }
 
       update({ agentStatus: 'publishing' });
       await run('git', ['-C', worktree, 'add', '-A']);
@@ -161,6 +173,7 @@ async function startAgent(story, { log, update, feedback }) {
       if (dirty) await run('git', ['-C', worktree, 'commit', '-m', story.title]);
       const ahead = Number(await run('git', ['-C', worktree, 'rev-list', '--count', `origin/${baseBranch}..HEAD`]));
       if (ahead === 0) throw new Error('Agent finished without making any changes');
+      update({ pendingPublish: { head: await head(), summary: summary || '' } });
 
       await run('git', ['-C', worktree, 'push', '-u', 'origin', branch]).catch((error) => {
         if (/without `workflow` scope/.test(error.message)) {
@@ -175,14 +188,14 @@ async function startAgent(story, { log, update, feedback }) {
 
       let prLink = story.prLink;
       if (!prLink) {
-        const body = [story.description || '', '', '## Agent summary', result.result || '', '', '🤖 Opened by Harness'].join('\n');
+        const body = [story.description || '', '', '## Agent summary', summary || '', '', '🤖 Opened by Harness'].join('\n');
         prLink = (await run('gh', ['pr', 'create', '--base', baseBranch, '--head', branch, '--title', story.title, '--body', body], { cwd: worktree }))
           .split('\n').pop();
         log(`🔗 Opened PR ${prLink}`);
       } else {
         log(`🔗 Updated PR ${prLink}`);
       }
-      update({ prLink, agentStatus: 'done', status: 'done', percentComplete: 100, completedAt: new Date().toISOString() });
+      update({ prLink, pendingPublish: null, agentStatus: 'done', status: 'done', percentComplete: 100, completedAt: new Date().toISOString() });
     } catch (err) {
       log(`❌ ${err.message}`);
       update({ agentStatus: state.stopped ? 'stopped' : 'failed' });
