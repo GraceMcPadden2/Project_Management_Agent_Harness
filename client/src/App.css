@@ -1,7 +1,7 @@
 .app {
   min-height: 100vh;
-  background: linear-gradient(135deg, #0f172a 0%, #1a202c 100%);
-  color: #e2e8f0;
+  background: #0a0f13;
+  color: #dde3e8;
 }
 
 .app-shell {

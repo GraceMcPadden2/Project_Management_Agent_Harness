@@ -1,8 +1,8 @@
 .story-card {
-  background: rgba(30, 41, 59, 0.6);
-  border: 1px solid rgba(226, 232, 240, 0.1);
-  border-radius: 0.75rem;
-  padding: 1.25rem;
+  background: #1b2633;
+  border: 1px solid #253442;
+  border-radius: 8px;
+  padding: 16px;
   cursor: pointer;
   transition: all 0.2s;
   animation: slideIn 0.2s ease;
@@ -21,7 +21,8 @@
 
 .story-card:hover {
   border-color: #17a398;
-  box-shadow: 0 4px 12px rgba(23, 163, 152, 0.2);
+  background: #202c37;
+  box-shadow: 0 4px 12px rgba(23, 163, 152, 0.15);
   transform: translateY(-2px);
 }
 
@@ -35,7 +36,9 @@
 }
 
 .card-header h3 {
-  font-size: 1rem;
+  font-size: 13px;
+  font-weight: 500;
+  color: #dde3e8;
   margin: 0;
   word-break: break-word;
   flex: 1;
@@ -58,8 +61,8 @@
 }
 
 .card-description {
-  font-size: 0.875rem;
-  color: #cbd5e1;
+  font-size: 12px;
+  color: #8b93a1;
   margin: 0 0 1rem 0;
   line-height: 1.4;
   display: -webkit-box;
