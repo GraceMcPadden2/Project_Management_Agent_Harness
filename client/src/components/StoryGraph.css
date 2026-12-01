@@ -232,10 +232,33 @@
   }
 }
 
+/* Claude is planning inside this bubble: a slowly turning dashed ring */
+.graph-planning {
+  fill: none;
+  stroke: #17a398;
+  stroke-width: 2;
+  stroke-dasharray: 6 7;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: graph-spin 6s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes graph-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .graph-pulse {
     animation: none;
     opacity: 0.7;
+  }
+
+  .graph-planning,
+  .graph-planning-spinner {
+    animation: none;
   }
 }
 
@@ -336,6 +359,18 @@
 
 .graph-empty p {
   margin: 0;
+}
+
+.graph-empty-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+  max-width: 26rem;
+}
+
+.graph-empty-body button {
+  pointer-events: auto;
 }
 
 .graph-legend {
@@ -570,6 +605,46 @@
   color: #8b93a1;
   font-size: 0.75rem;
   white-space: nowrap;
+}
+
+.graph-panel-more {
+  padding-left: 1.05rem;
+  color: #8b93a1;
+}
+
+.graph-panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #253442;
+}
+
+.graph-panel-label {
+  color: #dde3e8;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.graph-brief {
+  min-height: 84px;
+}
+
+.graph-planning-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+}
+
+.graph-planning-spinner {
+  flex-shrink: 0;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-top: 0.15rem;
+  border: 2px solid rgba(23, 163, 152, 0.3);
+  border-top-color: #17a398;
+  border-radius: 50%;
+  animation: graph-spin 0.9s linear infinite;
 }
 
 /* Board / Graph switch in the project header */

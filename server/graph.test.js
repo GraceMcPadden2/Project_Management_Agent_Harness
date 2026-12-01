@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { StoryGraph, newlyReady } = require('./graph');
+const { StoryGraph, newlyReady, goalsInOrder, linkVersionPlan } = require('./graph');
 const { buildPrompt } = require('./agentRunner');
 
 const story = (id, extra = {}) => ({ id, title: id, status: 'backlog', dependsOn: [], ...extra });
@@ -72,4 +72,23 @@ test('the prompt goes from project goal to immediate goal to the task and its su
   const child = buildPrompt({ ...all[1], ...graph.promptContext(all[1], null) });
   assert.match(child, /## Part of\n- Auth: Login and sessions/);
   assert.match(child, /## Immediate goal: v1/);
+});
+
+test('milestones sort by what they follow, not by when they were made', () => {
+  const all = [goal('v2', ['v1']), story('a'), goal('v3', ['v2']), goal('v1', ['a'])];
+  assert.deepEqual(goalsInOrder(all).map((g) => g.id), ['v1', 'v2', 'v3']);
+});
+
+test('a planned version starts after the milestone before it and leads into its goal', () => {
+  const all = [story('a', { status: 'accepted' }), goal('v1', ['a']), goal('v2', ['v1'])];
+  const planned = [story('n1'), story('n2', { dependsOn: ['n1'] }), story('n3')];
+  const { drafts, goalDeps } = linkVersionPlan(all, 'v2', planned, ['v1']);
+  assert.deepEqual(drafts.map((d) => d.dependsOn), [['v1'], ['n1'], ['v1']]);
+  assert.deepEqual(goalDeps, ['v1', 'n2', 'n3']); // n1 reaches v2 through n2
+});
+
+test('a version plan that would loop back into its own goal is refused', () => {
+  const all = [goal('v2', []), story('later', { dependsOn: ['v2'] })];
+  assert.equal(linkVersionPlan(all, 'v2', [story('n1', { dependsOn: ['later'] })], []), null);
+  assert.ok(linkVersionPlan(all, 'v2', [story('n1')], []));
 });

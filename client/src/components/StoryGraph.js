@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
-import { GOAL_COLOR, STATUSES, childrenOf, isGoal, isSatisfied, statusMeta, statusOf } from '../status';
+import { GOAL_COLOR, STATUSES, childrenOf, goalsBefore, isGoal, isSatisfied, statusMeta, statusOf, storiesLeadingTo } from '../status';
 import { blockersOf, isAgentActive, statusLabel } from './StoryCard';
 import './StoryGraph.css';
 
@@ -94,7 +94,10 @@ function buildModel(items, focusId) {
   return { byId, level, edges, depth, radius, external, key };
 }
 
-function StoryGraph({ project, items, allStories, onOpen, onCreate, onUpdate, onDelete, onStart, onStop, onAccept }) {
+// Claude can draft sub-stories for a story nobody has started yet.
+const canBreakDown = (item) => !isGoal(item) && ['idea', 'backlog'].includes(statusOf(item)) && !item.agentStatus && !item.planning;
+
+function StoryGraph({ project, items, allStories, onOpen, onCreate, onUpdate, onPlan, onDelete, onStart, onStop, onAccept }) {
   const [focusId, setFocusId] = useState(null);
   const [selection, setSelection] = useState(null); // { node: id } or { edge: key }
   const [view, setView] = useState({ x: 80, y: 280, k: 1 });
@@ -172,6 +175,8 @@ function StoryGraph({ project, items, allStories, onOpen, onCreate, onUpdate, on
     } else {
       sim.alpha(added ? 0.6 : 0.3);
     }
+    // When several bubbles arrive at once (Claude finished planning), bring them all into view once they settle.
+    const refit = added > 1 ? setTimeout(fit, 900) : 0;
     let raf = 0;
     sim.on('tick', () => {
       if (!raf) raf = requestAnimationFrame(() => {
@@ -185,6 +190,7 @@ function StoryGraph({ project, items, allStories, onOpen, onCreate, onUpdate, on
     return () => {
       sim.stop();
       cancelAnimationFrame(raf);
+      clearTimeout(refit);
     };
   }, [model.key, fit]);
 
@@ -349,7 +355,12 @@ function StoryGraph({ project, items, allStories, onOpen, onCreate, onUpdate, on
 
   const selectedItem = selection?.node ? byId.get(selection.node) : null;
   const selectedEdge = selection?.edge ? edges.find((e) => e.key === selection.edge) : null;
-  const pos = (id) => nodesRef.current.get(id);
+  // Bubbles placed by hand (new idea, next version) exist before the layout has sized them.
+  const pos = (id) => {
+    const n = nodesRef.current.get(id);
+    if (n && n.r === undefined) n.r = model.radius.get(id);
+    return n;
+  };
 
   const edgePath = (edge) => {
     const a = pos(edge.from);
@@ -404,8 +415,8 @@ function StoryGraph({ project, items, allStories, onOpen, onCreate, onUpdate, on
           </button>
         </form>
         {!focus && (
-          <button className="btn-secondary graph-add-goal" onClick={addGoal} title="Add a milestone. It follows the latest goal.">
-            + Goal
+          <button className="btn-secondary graph-add-goal" onClick={addGoal} title="Add the next milestone after the latest goal, then plan the stories it needs">
+            + Next version
           </button>
         )}
       </div>
@@ -484,7 +495,7 @@ function StoryGraph({ project, items, allStories, onOpen, onCreate, onUpdate, on
               };
 
               if (isGoal(item)) {
-                const deps = (item.dependsOn || []).map((id) => byId.get(id)).filter((d) => d && !isGoal(d));
+                const deps = storiesLeadingTo(item, items);
                 const done = deps.filter(isSatisfied).length;
                 return (
                   <g
@@ -495,8 +506,9 @@ function StoryGraph({ project, items, allStories, onOpen, onCreate, onUpdate, on
                     onKeyDown={select}
                     tabIndex={0}
                     role="button"
-                    aria-label={`Goal ${item.title}, ${item.reached ? 'reached' : `${done} of ${deps.length} stories accepted`}`}
+                    aria-label={`Goal ${item.title}, ${item.reached ? 'reached' : `${done} of ${deps.length} stories accepted`}${item.planning ? ', Claude is planning it' : ''}`}
                   >
+                    {item.planning && <circle className="graph-planning" r={n.r + 8} />}
                     <rect className="graph-goal-body" x={-GOAL_HALF} y={-GOAL_HALF} width={GOAL_HALF * 2} height={GOAL_HALF * 2} rx="5" transform="rotate(45)" />
                     <text className="graph-goal-count" textAnchor="middle" y="4">
                       {item.reached ? '✓' : `${done}/${deps.length}`}
@@ -528,9 +540,10 @@ function StoryGraph({ project, items, allStories, onOpen, onCreate, onUpdate, on
                   onKeyDown={select}
                   tabIndex={0}
                   role="button"
-                  aria-label={`${item.title}, ${statusLabel(item)}${subCount ? `, ${subCount} sub-stories` : ''}${blocked ? ', waiting on other stories' : ''}`}
+                  aria-label={`${item.title}, ${statusLabel(item)}${subCount ? `, ${subCount} sub-stories` : ''}${blocked ? ', waiting on other stories' : ''}${item.planning ? ', Claude is breaking it down' : ''}`}
                 >
                   {isAgentActive(item) && <circle className="graph-pulse" r={n.r + 6} />}
+                  {item.planning && <circle className="graph-planning" r={n.r + 9} />}
                   {subCount > 0 && <circle className="graph-node-ring" r={n.r + 5} />}
                   <circle className="graph-node-body" r={n.r} />
                   <text className="graph-node-label" textAnchor="middle">
@@ -566,12 +579,22 @@ function StoryGraph({ project, items, allStories, onOpen, onCreate, onUpdate, on
 
         {level.length === 0 && (
           <div className="graph-empty">
-            {focus ? (
-              <p>
-                Nothing inside “{focus.title}” yet.
-                <br />
-                Add sub-stories above to break it down.
-              </p>
+            {focus?.planning ? (
+              <p>Claude is breaking “{focus.title}” down. The sub-stories will appear here as ideas.</p>
+            ) : focus ? (
+              <div className="graph-empty-body">
+                <p>
+                  Nothing inside “{focus.title}” yet.
+                  <br />
+                  Add sub-stories above, or let Claude draft them from the story and the code.
+                </p>
+                {focus.planningError && <p className="field-hint warn">{focus.planningError}</p>}
+                {canBreakDown(focus) && (
+                  <button className="btn-secondary" onClick={() => onPlan(focus.id)}>
+                    Break down with Claude
+                  </button>
+                )}
+              </div>
             ) : (
               <p>
                 No stories yet.
@@ -619,6 +642,7 @@ function StoryGraph({ project, items, allStories, onOpen, onCreate, onUpdate, on
             onOpen={onOpen}
             onOpenInside={openInside}
             onUpdate={onUpdate}
+            onPlan={onPlan}
             onDelete={async (id) => {
               if ((await onDelete(id)) !== false) setSelection(null);
             }}
@@ -660,9 +684,38 @@ function StoryGraph({ project, items, allStories, onOpen, onCreate, onUpdate, on
   );
 }
 
-function GraphPanel({ item, items, allStories, onClose, onOpen, onOpenInside, onUpdate, onDelete, onStart, onStop, onAccept }) {
+// Mark a set of Claude's drafts defined in one go, once you've reviewed them.
+function DefineAll({ ideas, label, onUpdate }) {
+  const [busy, setBusy] = useState(false);
+  if (!ideas.length) return null;
+  const defineAll = async () => {
+    setBusy(true);
+    for (const idea of ideas) await onUpdate(idea.id, { status: 'backlog' });
+    setBusy(false);
+  };
+  return (
+    <button className="btn-secondary" onClick={defineAll} disabled={busy} title="Ideas can't be run. Mark them defined once you've checked they say enough.">
+      {busy ? 'Marking…' : label}
+    </button>
+  );
+}
+
+function PlanningNote({ children }) {
+  return (
+    <p className="graph-planning-note" role="status">
+      <span className="graph-planning-spinner" aria-hidden="true" />
+      {children}
+    </p>
+  );
+}
+
+function GraphPanel({ item, items, allStories, onClose, onOpen, onOpenInside, onUpdate, onPlan, onDelete, onStart, onStop, onAccept }) {
   const [editing, setEditing] = useState(null);
-  useEffect(() => setEditing(null), [item.id]);
+  const [brief, setBrief] = useState(item.description || '');
+  useEffect(() => {
+    setEditing(null);
+    setBrief(item.description || '');
+  }, [item.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     if (!editing.title.trim()) return;
@@ -706,35 +759,76 @@ function GraphPanel({ item, items, allStories, onClose, onOpen, onOpenInside, on
   );
 
   if (isGoal(item)) {
-    const deps = (item.dependsOn || []).map((id) => items.find((s) => s.id === id)).filter(Boolean);
-    const stories = deps.filter((d) => !isGoal(d));
+    const stories = storiesLeadingTo(item, items);
+    const before = goalsBefore(item, items);
+    const ideas = stories.filter((s) => s.status === 'idea');
+    const shown = stories.slice(0, 8);
     return (
       <aside className="graph-panel" aria-label={`Goal ${item.title}`}>
         {header('◆ Goal')}
         {editForm || (
           <>
             <h3>{item.title}</h3>
-            {item.description && <p>{item.description}</p>}
             <p className="graph-panel-status" style={{ '--c': GOAL_COLOR }}>
               {item.reached ? 'Reached' : stories.length ? `${stories.filter(isSatisfied).length} of ${stories.length} stories accepted` : 'No stories lead here yet'}
             </p>
+            {before.length > 0 && (
+              <p className="graph-panel-goal">
+                Follows <strong>{before.map((g) => `◆ ${g.title}`).join(', ')}</strong>
+              </p>
+            )}
           </>
         )}
         {!editing && (
           <>
-            {deps.length > 0 ? (
+            {shown.length > 0 && (
               <ul className="graph-panel-list">
-                {deps.map((d) => (
-                  <li key={d.id} style={{ '--c': isGoal(d) ? GOAL_COLOR : statusMeta(d).color }}>
+                {shown.map((d) => (
+                  <li key={d.id} style={{ '--c': statusMeta(d).color }}>
                     <span className="graph-dot" aria-hidden="true" />
-                    {isGoal(d) ? `Goal ${d.title}` : d.title}
+                    {d.title}
                     <span className="graph-panel-meta">{statusLabel(d)}</span>
                   </li>
                 ))}
+                {stories.length > shown.length && <li className="graph-panel-more">and {stories.length - shown.length} more</li>}
               </ul>
-            ) : (
-              <p className="field-hint">Drag a story’s + onto this goal to count it toward the milestone.</p>
             )}
+
+            <div className="graph-panel-section">
+              {item.planning ? (
+                <PlanningNote>Claude is planning the stories for {item.title}. This takes a minute or two; they’ll appear on the map as ideas.</PlanningNote>
+              ) : (
+                <>
+                  <label className="graph-panel-label" htmlFor={`brief-${item.id}`}>
+                    What should {item.title} deliver?
+                  </label>
+                  <textarea
+                    id={`brief-${item.id}`}
+                    className="input-description graph-brief"
+                    value={brief}
+                    placeholder="e.g. Pets can walk around the yard, and owners can save and reload their pets."
+                    onChange={(e) => setBrief(e.target.value)}
+                    autoFocus={!item.description && !stories.length}
+                  />
+                  {item.planningError && <p className="field-hint warn">{item.planningError}</p>}
+                  <div className="graph-panel-actions">
+                    <button className="btn-primary" onClick={() => onPlan(item.id, { description: brief.trim() })} disabled={!brief.trim()}>
+                      {stories.length ? 'Plan more stories with Claude' : 'Plan stories with Claude'}
+                    </button>
+                  </div>
+                  <p className="field-hint">
+                    Claude reads the repository and drafts the stories this version still needs. They arrive as ideas for you to review{stories.length || before.length ? ', after what’s already planned' : ''}.
+                  </p>
+                </>
+              )}
+            </div>
+
+            {ideas.length > 0 && (
+              <div className="graph-panel-actions">
+                <DefineAll ideas={ideas} label={`Mark ${ideas.length} ${ideas.length === 1 ? 'idea' : 'ideas'} defined`} onUpdate={onUpdate} />
+              </div>
+            )}
+            {!stories.length && !item.planning && <p className="field-hint">Or drag a story’s + onto this goal to count it toward the milestone.</p>}
             <div className="graph-panel-actions">
               {editButton}
               <button className="btn-link danger" onClick={() => onDelete(item.id)}>
@@ -749,7 +843,9 @@ function GraphPanel({ item, items, allStories, onClose, onOpen, onOpenInside, on
 
   const status = statusOf(item);
   const meta = statusMeta(item);
-  const subCount = childrenOf(item.id, items).length;
+  const kids = childrenOf(item.id, items);
+  const subCount = kids.length;
+  const ideaKids = kids.filter((k) => k.status === 'idea');
   const blockers = blockersOf(item, allStories);
   const goal = item.immediateGoalId && items.find((s) => s.id === item.immediateGoalId);
   const active = isAgentActive(item);
@@ -803,14 +899,38 @@ function GraphPanel({ item, items, allStories, onClose, onOpen, onOpenInside, on
                 ▶ {item.agentStatus ? 'Retry' : subCount ? `Run with ${subCount} sub-${subCount === 1 ? 'story' : 'stories'}` : 'Run'}
               </button>
             ) : null}
-            <button className="btn-secondary" onClick={() => onOpenInside(item.id)}>
-              {subCount ? 'Open sub-stories' : 'Break down'}
-            </button>
+            {subCount > 0 && (
+              <button className="btn-secondary" onClick={() => onOpenInside(item.id)}>
+                Open sub-stories
+              </button>
+            )}
           </div>
+          {item.planning ? (
+            <PlanningNote>Claude is breaking this down. The sub-stories will appear inside it as ideas.</PlanningNote>
+          ) : (
+            (canBreakDown(item) || ideaKids.length > 0 || item.planningError) && (
+              <div className="graph-panel-section">
+                {item.planningError && <p className="field-hint warn">{item.planningError}</p>}
+                <div className="graph-panel-actions">
+                  {canBreakDown(item) && (
+                    <button className="btn-secondary" onClick={() => onPlan(item.id)} disabled={!item.repo} title={item.repo ? 'Claude reads the story and the code, then drafts sub-stories' : 'Pick a repository first'}>
+                      {subCount ? 'Suggest more with Claude' : 'Break down with Claude'}
+                    </button>
+                  )}
+                  <DefineAll ideas={ideaKids} label={`Mark ${ideaKids.length} sub-${ideaKids.length === 1 ? 'story' : 'stories'} defined`} onUpdate={onUpdate} />
+                </div>
+              </div>
+            )
+          )}
           <div className="graph-panel-actions">
             <button className="btn-link" onClick={() => onOpen(item.id)}>
               Details & log
             </button>
+            {!subCount && canBreakDown(item) && (
+              <button className="btn-link" onClick={() => onOpenInside(item.id)}>
+                Break down by hand
+              </button>
+            )}
             {editButton}
             {notStarted && status === 'backlog' && item.status === 'backlog' && (
               <button className="btn-link" onClick={() => onUpdate(item.id, { status: 'idea' })}>

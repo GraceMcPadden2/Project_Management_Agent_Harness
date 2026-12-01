@@ -5,9 +5,9 @@ const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 const { listRepos, createRepo, startAgent, stopAgent } = require('./agentRunner');
 const { authStatus, startLogin } = require('./githubAuth');
-const { generateQuestions, generateStories, inferDependencies } = require('./planner');
+const { generateQuestions, generateStories, inferDependencies, breakDownStory, planVersionStories } = require('./planner');
 const { fetchPrActivity, postPrComment } = require('./githubPr');
-const { StoryGraph, isGoal, newlyReady, COMPUTED_FIELDS } = require('./graph');
+const { StoryGraph, isGoal, newlyReady, goalsInOrder, linkVersionPlan, COMPUTED_FIELDS } = require('./graph');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -49,7 +49,9 @@ function appendLog(id, msg) {
 
 const ACTIVE = ['preparing', 'running', 'publishing'];
 stories.save(stories.all().map((s) => (ACTIVE.includes(s.agentStatus) ? { ...s, agentStatus: 'interrupted' } : s)));
-projects.save(projects.all().map((p) => (p.planning ? { ...p, planning: null, planningError: 'Interrupted by a server restart. Try again.' } : p)));
+const INTERRUPTED = 'Interrupted by a server restart. Try again.';
+projects.save(projects.all().map((p) => (p.planning ? { ...p, planning: null, planningError: INTERRUPTED } : p)));
+stories.save(stories.all().map((s) => (s.planning ? { ...s, planning: null, planningError: INTERRUPTED } : s)));
 
 async function launch(story, feedback) {
   const project = story.projectId ? projects.find(story.projectId) : null;
@@ -193,6 +195,64 @@ function plan(projectId, kind) {
     .catch((error) => projects.update(projectId, { planning: null, planningError: error.message }));
 }
 
+// Claude's drafts land as ideas: nothing it invents can run until someone marks it defined.
+const asIdeas = (drafts, base) => withDraftIds(drafts).map((d) => ({ ...base, id: d.id, title: d.title.trim(), description: d.description || '', dependsOn: d.dependsOn }));
+
+async function breakDown(story, project) {
+  const graph = new StoryGraph(stories.all());
+  const repo = story.repo || project?.repo;
+  const drafts = await breakDownStory({ project, story, context: graph.promptContext(story, project), repo });
+  if (!stories.find(story.id)) return; // deleted while Claude was thinking
+  for (const s of asIdeas(drafts, { status: 'idea', repo, projectId: story.projectId, parentId: story.id })) createStory(s);
+}
+
+async function planVersion(goal, project) {
+  const all = stories.all();
+  const graph = new StoryGraph(all);
+  const mine = all.filter((s) => s.projectId === goal.projectId);
+  const existing = mine.filter((s) => !isGoal(s) && !s.parentId);
+  // The version starts once the milestone before it is reached. An empty milestone can never be reached, so skip those.
+  const previous = (goal.dependsOn || []).map((id) => graph.get(id)).filter((g) => isGoal(g) && g.dependsOn?.length);
+
+  const drafts = await planVersionStories({
+    project,
+    goal,
+    milestones: goalsInOrder(mine).map((g) => ({
+      title: g.title, description: g.description, reached: graph.isSatisfied(g.id), current: g.id === goal.id,
+    })),
+    existing: existing.map((s) => ({ id: s.id, title: s.title, status: graph.effectiveStatus(s), goal: graph.immediateGoal(s)?.title })),
+    afterPrevious: previous.map((g) => g.title),
+  });
+  const latest = stories.find(goal.id);
+  if (!latest) return;
+
+  const existingIds = new Set(existing.map((s) => s.id));
+  const link = (keepExisting) =>
+    linkVersionPlan(
+      stories.all(),
+      goal.id,
+      asIdeas(
+        drafts.map((d) => ({ ...d, dependsOnExisting: keepExisting ? (d.dependsOnExisting || []).filter((id) => existingIds.has(id)) : [] })),
+        { status: 'idea', repo: project.repo, projectId: project.id, parentId: null }
+      ),
+      previous.map((g) => g.id)
+    );
+  // Building on an existing story that already waits on this goal would make a loop; drop those links if so.
+  const result = link(true) || link(false);
+  if (!result) throw new Error('Claude’s plan would make stories wait on each other forever. Try again.');
+
+  for (const s of result.drafts) createStory(s);
+  stories.update(goal.id, { dependsOn: result.goalDeps });
+}
+
+function planInside(item) {
+  const project = item.projectId ? projects.find(item.projectId) : null;
+  stories.update(item.id, { planning: isGoal(item) ? 'version' : 'breakdown', planningError: null });
+  (isGoal(item) ? planVersion(item, project) : breakDown(item, project))
+    .then(() => stories.update(item.id, { planning: null }))
+    .catch((error) => stories.update(item.id, { planning: null, planningError: error.message }));
+}
+
 app.get('/api/auth/status', async (req, res) => {
   res.json(await authStatus());
 });
@@ -314,7 +374,7 @@ app.patch('/api/stories/:id', async (req, res) => {
   const current = stories.find(req.params.id);
   if (!current) return res.status(404).json({ error: 'Story not found' });
   const changes = { ...req.body };
-  for (const field of [...COMPUTED_FIELDS, 'id', 'kind', 'projectId']) delete changes[field];
+  for (const field of [...COMPUTED_FIELDS, 'id', 'kind', 'projectId', 'planning', 'planningError']) delete changes[field];
   if (isGoal(current)) delete changes.status;
   if (changes.status !== undefined && !STATUSES.includes(changes.status)) {
     return res.status(400).json({ error: `status must be one of ${STATUSES.join(', ')}` });
@@ -347,6 +407,30 @@ app.delete('/api/stories/:id', (req, res) => {
   res.status(204).send();
 });
 
+// Claude drafts sub-stories for a story, or the stories a goal (a version) still needs. Results arrive as ideas.
+app.post('/api/stories/:id/plan', (req, res) => {
+  const item = stories.find(req.params.id);
+  if (!item) return res.status(404).json({ error: 'Story not found' });
+  if (item.planning) return res.status(409).json({ error: 'Claude is already planning this' });
+  const project = item.projectId ? projects.find(item.projectId) : null;
+
+  if (isGoal(item)) {
+    if (!project?.repo) return res.status(400).json({ error: 'This goal’s project has no repository' });
+    const description = req.body?.description?.trim();
+    if (description) stories.update(item.id, { description });
+    else if (!item.description?.trim()) return res.status(400).json({ error: `Say what ${item.title} should deliver first` });
+  } else {
+    const status = new StoryGraph(stories.all()).effectiveStatus(item);
+    if (item.agentStatus || !['idea', 'backlog'].includes(status)) {
+      return res.status(409).json({ error: 'This story has already started, so it can’t be broken down' });
+    }
+    if (!item.repo && !project?.repo) return res.status(400).json({ error: 'Pick a repository first' });
+  }
+
+  planInside(stories.find(item.id));
+  res.json(stories.find(item.id));
+});
+
 app.post('/api/stories/:id/progress', (req, res) => {
   const { id } = req.params;
   const story = stories.find(id);
@@ -374,6 +458,7 @@ app.post('/api/stories/:id/start-session', async (req, res) => {
   const graph = new StoryGraph(stories.all());
   const status = graph.effectiveStatus(story);
   if (status === 'idea') return res.status(409).json({ error: 'This is still an idea. Mark it defined before starting an agent.' });
+  if (story.planning) return res.status(409).json({ error: 'Claude is still breaking this story down. Start it once the sub-stories arrive.' });
   const busy = graph.activeRelative(story);
   if (busy) return res.status(409).json({ error: `An agent is already working on "${busy.title}", which is part of the same story. Stop it first.` });
 

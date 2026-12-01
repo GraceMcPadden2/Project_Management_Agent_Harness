@@ -217,4 +217,31 @@ function newlyReady(beforeAll, afterAll) {
   );
 }
 
-module.exports = { StoryGraph, isGoal, newlyReady, COMPUTED_FIELDS, ACTIVE_AGENT };
+// Goals in milestone order: each comes after the goals it depends on.
+function goalsInOrder(all) {
+  const byId = new Map(all.map((s) => [s.id, s]));
+  const rank = new Map();
+  const rankOf = (g, seen = new Set()) => {
+    if (rank.has(g.id)) return rank.get(g.id);
+    seen.add(g.id);
+    const before = (g.dependsOn || []).map((id) => byId.get(id)).filter((d) => isGoal(d) && !seen.has(d.id));
+    const r = before.length ? 1 + Math.max(...before.map((d) => rankOf(d, seen))) : 0;
+    rank.set(g.id, r);
+    return r;
+  };
+  return all.filter(isGoal).sort((a, b) => rankOf(a) - rankOf(b) || (a.createdAt || '').localeCompare(b.createdAt || ''));
+}
+
+// Wires stories drafted for a version into the graph. Drafts that wait on nothing wait on the milestones
+// before it (`previousIds`), and drafts nothing else in the plan waits on lead into the goal.
+// Returns null if the result would make anything wait on itself.
+function linkVersionPlan(all, goalId, planned, previousIds) {
+  const drafts = planned.map((s) => (s.dependsOn.length ? s : { ...s, dependsOn: [...previousIds] }));
+  const waitedOn = new Set(drafts.flatMap((s) => s.dependsOn));
+  const goal = all.find((s) => s.id === goalId);
+  const goalDeps = [...new Set([...(goal.dependsOn || []), ...drafts.filter((s) => !waitedOn.has(s.id)).map((s) => s.id)])];
+  const after = [...all.map((s) => (s.id === goalId ? { ...s, dependsOn: goalDeps } : s)), ...drafts];
+  return new StoryGraph(after).findLoopFrom(goalId) ? null : { drafts, goalDeps };
+}
+
+module.exports = { StoryGraph, isGoal, newlyReady, goalsInOrder, linkVersionPlan, COMPUTED_FIELDS, ACTIVE_AGENT };

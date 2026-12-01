@@ -151,6 +151,7 @@ function App() {
   const graphProps = {
     onCreate: (body) => request(() => axios.post(`${API_URL}/stories`, body), 'Could not add it'),
     onUpdate: updateStory,
+    onPlan: (id, body) => request(() => axios.post(`${storyUrl(id)}/plan`, body), 'Claude could not start planning'),
   };
 
   const workStories = stories.filter((s) => !isGoal(s));
