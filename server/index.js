@@ -7,7 +7,7 @@ const { listRepos, createRepo, startAgent, stopAgent } = require('./agentRunner'
 const { authStatus, startLogin } = require('./githubAuth');
 const { generateQuestions, generateStories, inferDependencies } = require('./planner');
 const { fetchPrActivity, postPrComment } = require('./githubPr');
-const { blockersOf, createsCycle, newlyReady } = require('./dependencies');
+const { StoryGraph, isGoal, newlyReady, COMPUTED_FIELDS } = require('./graph');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -52,21 +52,23 @@ stories.save(stories.all().map((s) => (ACTIVE.includes(s.agentStatus) ? { ...s, 
 projects.save(projects.all().map((p) => (p.planning ? { ...p, planning: null, planningError: 'Interrupted by a server restart. Try again.' } : p)));
 
 async function launch(story, feedback) {
-  const all = stories.all();
-  const dependencies = (story.dependsOn || []).map((id) => all.find((s) => s.id === id)).filter(Boolean);
-  await startAgent({ ...story, dependencies }, {
+  const project = story.projectId ? projects.find(story.projectId) : null;
+  const context = new StoryGraph(stories.all()).promptContext(story, project);
+  await startAgent({ ...story, ...context }, {
     feedback,
     log: (msg) => appendLog(story.id, msg),
     update: (updates) => stories.update(story.id, updates),
   });
 }
 
-function createStory({ title, description, repo = null, projectId = null, dependsOn = [], id = uuidv4() }) {
+function createStory({ title, description, repo = null, projectId = null, dependsOn = [], id = uuidv4(), status = 'backlog', parentId = null, kind }) {
   const now = new Date().toISOString();
-  const story = {
-    id, title, description, status: 'backlog', repo, projectId, dependsOn,
-    agent: 'claude', prLink: null, logs: [], createdAt: now, updatedAt: now,
-  };
+  const story = kind === 'goal'
+    ? { id, kind, title, description, projectId, dependsOn, createdAt: now, updatedAt: now }
+    : {
+        id, title, description, status, repo, projectId, parentId, dependsOn,
+        agent: 'claude', prLink: null, logs: [], createdAt: now, updatedAt: now,
+      };
   stories.save([...stories.all(), story]);
   return story;
 }
@@ -83,31 +85,52 @@ const blockerText = (blockers) => blockers.map((b) => `"${b.title}"`).join(', ')
 
 // Start the story now if nothing blocks it; otherwise flag it to start once its dependencies are accepted.
 async function startWhenReady(story) {
-  const blockers = blockersOf(story, stories.all());
+  const blockers = new StoryGraph(stories.all()).blockersOf(story);
   if (!blockers.length) return launchQuietly(story);
   stories.update(story.id, { autoStart: true });
   appendLog(story.id, `⏳ Will start automatically once ${blockerText(blockers)} ${blockers.length === 1 ? 'is' : 'are'} accepted`);
 }
 
+// Accepting a story someone ran directly also accepts its unfinished sub-stories: they were its plan.
 async function markAccepted(id, acceptedAt, msg) {
+  const before = stories.all();
   const updated = stories.update(id, { status: 'accepted', acceptedAt });
   appendLog(id, msg);
-  for (const dependent of newlyReady(id, stories.all())) {
+  for (const sub of new StoryGraph(before).descendantsOf(id).filter((s) => s.status !== 'accepted')) {
+    stories.update(sub.id, { status: 'accepted', acceptedAt, autoStart: false, coveredBy: id });
+    appendLog(sub.id, `✓ Accepted as part of "${updated.title}"`);
+  }
+  for (const dependent of newlyReady(before, stories.all())) {
     stories.update(dependent.id, { autoStart: false });
-    appendLog(dependent.id, '🔓 All dependencies accepted, starting agent');
+    appendLog(dependent.id, '🔓 Everything it waits on is accepted, starting agent');
     await launchQuietly(stories.find(dependent.id));
   }
-  return updated;
+  return stories.find(id);
 }
 
-function validateDependencies(storyId, dependsOn) {
-  if (!Array.isArray(dependsOn)) return 'dependsOn must be a list of story ids';
+// Check a create (id = null) or an update against the rest of the graph. Returns an error message or null.
+function validateChange(id, changes) {
   const all = stories.all();
-  for (const depId of dependsOn) {
-    if (depId === storyId) return 'A story cannot depend on itself';
-    if (!all.some((s) => s.id === depId)) return 'Unknown story in dependsOn';
-    if (createsCycle(storyId, depId, all)) return `That would create a cycle with "${all.find((s) => s.id === depId).title}"`;
+  const current = id ? all.find((s) => s.id === id) : null;
+  const next = { dependsOn: [], ...current, ...changes, id: id || uuidv4() };
+
+  if (changes.dependsOn !== undefined) {
+    if (!Array.isArray(changes.dependsOn)) return 'dependsOn must be a list of story ids';
+    for (const depId of changes.dependsOn) {
+      if (depId === next.id) return 'A story cannot depend on itself';
+      if (!all.some((s) => s.id === depId)) return 'Unknown story in dependsOn';
+    }
   }
+  if (changes.parentId) {
+    const parent = all.find((s) => s.id === changes.parentId);
+    if (!parent) return 'Unknown parent story';
+    if (isGoal(parent) || isGoal(next)) return 'Goals cannot have sub-stories or be one';
+    if ((parent.projectId || null) !== (next.projectId || null)) return 'A sub-story must be in the same project as its parent';
+  }
+
+  const graph = new StoryGraph(current ? all.map((s) => (s.id === id ? next : s)) : [...all, next]);
+  const loop = graph.findLoopFrom(next.id);
+  if (loop) return `That would make these wait on each other forever: ${loop.map((n) => `"${graph.get(n).title}"`).join(' → ')}`;
   return null;
 }
 
@@ -133,7 +156,7 @@ function applyDependencies(projectId, links) {
     const next = [...(story.dependsOn || [])];
     for (const depId of dependsOn) {
       if (next.includes(depId) || stories.find(depId)?.projectId !== projectId) continue;
-      if (validateDependencies(id, [depId])) continue;
+      if (validateChange(id, { dependsOn: [...next, depId] })) continue;
       next.push(depId);
       stories.update(id, { dependsOn: next });
       added += 1;
@@ -145,7 +168,7 @@ function applyDependencies(projectId, links) {
 function plan(projectId, kind) {
   projects.update(projectId, { planning: kind, planningError: null });
   const project = projects.find(projectId);
-  const projectStories = stories.all().filter((s) => s.projectId === projectId);
+  const projectStories = stories.all().filter((s) => s.projectId === projectId && !isGoal(s));
   if (kind === 'dependencies') {
     inferDependencies(project, projectStories)
       .then((links) => projects.update(projectId, { planning: null, lastDependencyRun: { at: new Date().toISOString(), added: applyDependencies(projectId, links) } }))
@@ -157,7 +180,7 @@ function plan(projectId, kind) {
         questions: questions.map((q) => ({ q, a: '' })),
         stage: 'questions',
       }))
-    : generateStories(project, stories.all().filter((s) => s.projectId === projectId)).then(({ brief, stories: drafts }) => ({
+    : generateStories(project, projectStories).then(({ brief, stories: drafts }) => ({
         brief,
         draftStories: withDraftIds(drafts),
         stage: 'stories',
@@ -259,46 +282,65 @@ app.post('/api/projects/:id/accept', async (req, res) => {
   res.status(201).json(created);
 });
 
+// Stories and goals, with fields computed from the graph (effectiveStatus, blockerIds, immediateGoalId, reached).
 app.get('/api/stories', (req, res) => {
-  res.json(stories.all());
+  res.json(new StoryGraph(stories.all()).annotated());
 });
 
+// 'backlog' is shown as "Defined". 'idea' comes before it and cannot be run.
+const STATUSES = ['idea', 'backlog', 'in-progress', 'done', 'accepted'];
+
 app.post('/api/stories', async (req, res) => {
-  const { title, description, projectId = null, autoStart = false, dependsOn = [] } = req.body;
+  const { title, description, autoStart = false, dependsOn = [], parentId = null } = req.body;
   if (!title?.trim()) return res.status(400).json({ error: 'Title is required' });
-  const repo = req.body.repo || (projectId && projects.find(projectId)?.repo) || null;
-  const invalid = validateDependencies(null, dependsOn);
+  const kind = req.body.kind === 'goal' ? 'goal' : undefined;
+  const parent = parentId ? stories.find(parentId) : null;
+  const projectId = parent ? parent.projectId : req.body.projectId || null;
+  if (kind && !projectId) return res.status(400).json({ error: 'A goal belongs to a project' });
+  const repo = kind ? null : req.body.repo || parent?.repo || (projectId && projects.find(projectId)?.repo) || null;
+  const status = req.body.status === 'idea' ? 'idea' : 'backlog';
+  const invalid = validateChange(null, { dependsOn, parentId, projectId, kind });
   if (invalid) return res.status(400).json({ error: invalid });
 
-  const story = createStory({ title, description, repo, projectId, dependsOn });
-  if (autoStart && repo) await startWhenReady(story);
+  const story = createStory({ title: title.trim(), description, repo, projectId, dependsOn, parentId, status, kind });
+  if (!kind && autoStart && repo && status === 'backlog') await startWhenReady(story);
   res.status(201).json(stories.find(story.id));
 });
 
-const STATUSES = ['backlog', 'in-progress', 'done', 'accepted'];
-
 app.patch('/api/stories/:id', async (req, res) => {
-  if (req.body.status !== undefined && !STATUSES.includes(req.body.status)) {
+  const current = stories.find(req.params.id);
+  if (!current) return res.status(404).json({ error: 'Story not found' });
+  const changes = { ...req.body };
+  for (const field of [...COMPUTED_FIELDS, 'id', 'kind', 'projectId']) delete changes[field];
+  if (isGoal(current)) delete changes.status;
+  if (changes.status !== undefined && !STATUSES.includes(changes.status)) {
     return res.status(400).json({ error: `status must be one of ${STATUSES.join(', ')}` });
   }
-  if (req.body.dependsOn !== undefined) {
-    const invalid = validateDependencies(req.params.id, req.body.dependsOn);
+  if (changes.dependsOn !== undefined || changes.parentId !== undefined) {
+    const invalid = validateChange(current.id, changes);
     if (invalid) return res.status(400).json({ error: invalid });
   }
-  const updated = stories.update(req.params.id, req.body);
-  if (!updated) return res.status(404).json({ error: 'Story not found' });
+  const updated = stories.update(current.id, changes);
   // Turning on auto-start for a story that is already unblocked starts it right away.
-  if (req.body.autoStart && updated.status === 'backlog' && !updated.agentStatus && updated.repo && !blockersOf(updated, stories.all()).length) {
+  const graph = new StoryGraph(stories.all());
+  if (changes.autoStart && graph.effectiveStatus(updated) === 'backlog' && !updated.agentStatus && updated.repo && !graph.blockersOf(updated).length) {
     stories.update(updated.id, { autoStart: false });
     await launchQuietly(updated);
   }
   res.json(stories.find(updated.id));
 });
 
+// Deleting a story deletes its sub-stories too.
 app.delete('/api/stories/:id', (req, res) => {
   const { id } = req.params;
-  stopAgent(id);
-  stories.save(stories.all().filter((s) => s.id !== id).map((s) => (s.dependsOn?.includes(id) ? { ...s, dependsOn: s.dependsOn.filter((d) => d !== id) } : s)));
+  const all = stories.all();
+  const gone = new Set([id, ...new StoryGraph(all).descendantsOf(id).map((s) => s.id)]);
+  for (const goneId of gone) stopAgent(goneId);
+  stories.save(
+    all
+      .filter((s) => !gone.has(s.id))
+      .map((s) => (s.dependsOn?.some((d) => gone.has(d)) ? { ...s, dependsOn: s.dependsOn.filter((d) => !gone.has(d)) } : s))
+  );
   res.status(204).send();
 });
 
@@ -324,9 +366,16 @@ app.post('/api/stories/:id/progress', (req, res) => {
 app.post('/api/stories/:id/start-session', async (req, res) => {
   const story = stories.find(req.params.id);
   if (!story) return res.status(404).json({ error: 'Story not found' });
+  if (isGoal(story)) return res.status(400).json({ error: 'Goals are milestones. Run the stories that lead to them.' });
 
-  const blockers = blockersOf(story, stories.all());
-  if (blockers.length && story.status === 'backlog' && !req.body?.force) {
+  const graph = new StoryGraph(stories.all());
+  const status = graph.effectiveStatus(story);
+  if (status === 'idea') return res.status(409).json({ error: 'This is still an idea. Mark it defined before starting an agent.' });
+  const busy = graph.activeRelative(story);
+  if (busy) return res.status(409).json({ error: `An agent is already working on "${busy.title}", which is part of the same story. Stop it first.` });
+
+  const blockers = graph.blockersOf(story);
+  if (blockers.length && status === 'backlog' && !req.body?.force) {
     return res.status(409).json({ error: `Waiting on ${blockerText(blockers)}. Accept ${blockers.length === 1 ? 'it' : 'them'} first, or start anyway.`, blocked: true });
   }
 
@@ -403,7 +452,9 @@ app.delete('/api/stories/:id/comments/:commentId', (req, res) => {
 app.post('/api/stories/:id/accept', async (req, res) => {
   const story = stories.find(req.params.id);
   if (!story) return res.status(404).json({ error: 'Story not found' });
-  if (story.status !== 'done') return res.status(400).json({ error: 'Only finished stories can be accepted' });
+  if (isGoal(story) || new StoryGraph(stories.all()).effectiveStatus(story) !== 'done') {
+    return res.status(400).json({ error: 'Only finished stories can be accepted' });
+  }
   res.json(await markAccepted(story.id, new Date().toISOString(), '✓ Accepted'));
 });
 
