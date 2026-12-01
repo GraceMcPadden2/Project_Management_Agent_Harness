@@ -114,8 +114,18 @@
 .all-stories {
   margin-top: auto;
   border-top: 1px solid rgba(226, 232, 240, 0.08);
-  border-radius: 0;
+  border-radius: 0.5rem;
   padding-top: 1rem;
+  margin-top: 1rem;
+  border-top: none;
+  padding: 0.6rem 0.75rem;
+  background: transparent;
+  border: 1px solid #1b2633;
+}
+
+.all-stories.active {
+  background: #111a21;
+  border-color: #1b2633;
 }
 
 @media (max-width: 860px) {
