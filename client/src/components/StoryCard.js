@@ -1,4 +1,5 @@
 import React from 'react';
+import { childrenOf, isGoal, statusMeta, statusOf } from '../status';
 import './StoryCard.css';
 
 export const AGENT_LABELS = {
@@ -13,39 +14,38 @@ export const AGENT_LABELS = {
 
 export const isAgentActive = (story) => ['preparing', 'running', 'publishing'].includes(story.agentStatus);
 
-export const isFinished = (story) => story.status === 'done' || story.status === 'accepted';
+export const isFinished = (story) => ['done', 'accepted'].includes(statusOf(story));
 
 export const statusLabel = (story) => {
-  if (story.status === 'accepted') return story.prState === 'MERGED' ? 'Accepted · merged' : 'Accepted';
+  if (isGoal(story)) return story.reached ? 'Reached' : 'Not reached';
+  if (statusOf(story) === 'accepted') return story.prState === 'MERGED' ? 'Accepted · merged' : 'Accepted';
   if (story.agentStatus) return AGENT_LABELS[story.agentStatus];
-  return story.status;
+  return statusMeta(story).label;
 };
 
 export const progressOf = (story) => (isFinished(story) ? 100 : story.percentComplete || 0);
 
-export const progressColor = (story) => {
-  if (story.status === 'accepted') return '#a855f7';
-  if (story.agentStatus === 'failed') return '#ef4444';
-  if (story.status === 'done') return '#10b981';
-  if (story.status === 'in-progress') return '#f59e0b';
-  return '#64748b';
-};
+export const progressColor = (story) => (story.agentStatus === 'failed' && !isFinished(story) ? '#ef4444' : statusMeta(story).color);
 
-export const blockersOf = (story, all = []) =>
-  (story.dependsOn || []).map((id) => all.find((s) => s.id === id)).filter((dep) => dep && dep.status !== 'accepted');
+// What still holds this story up, including what its parent stories wait on (computed by the server).
+export const blockersOf = (story, all = []) => (story.blockerIds || []).map((id) => all.find((s) => s.id === id)).filter(Boolean);
 
-// 'blocked' while any dependency is not accepted; 'ready' once all are and the story has not started.
-export const readiness = (story, all) => {
-  if (!story.dependsOn?.length || story.status !== 'backlog' || story.agentStatus) return null;
-  return blockersOf(story, all).length ? 'blocked' : 'ready';
+// 'blocked' while anything it waits on is unfinished; 'ready' once its own dependencies are all accepted.
+export const readiness = (story) => {
+  if (isGoal(story) || statusOf(story) !== 'backlog' || story.agentStatus) return null;
+  if (story.blockerIds?.length) return 'blocked';
+  return story.dependsOn?.length ? 'ready' : null;
 };
 
 export const commentCount = (story) => (story.comments?.length || 0) + (story.githubComments?.length || 0);
 
-function StoryCard({ story, allStories, showRepo, onOpen, onDelete, onStart, onStop, onAccept }) {
+function StoryCard({ story, allStories, showRepo, onOpen, onDelete, onStart, onStop, onAccept, onDefine }) {
   const active = isAgentActive(story);
-  const state = readiness(story, allStories);
+  const state = readiness(story);
   const blockers = state === 'blocked' ? blockersOf(story, allStories) : [];
+  const status = statusOf(story);
+  const parent = story.parentId && allStories.find((s) => s.id === story.parentId);
+  const subCount = childrenOf(story.id, allStories).length;
   const lastLog = story.logs?.[story.logs.length - 1];
   const comments = commentCount(story);
   const stop = (fn) => (e) => {
@@ -63,6 +63,13 @@ function StoryCard({ story, allStories, showRepo, onOpen, onDelete, onStart, onS
       </div>
 
       {showRepo && story.repo && <div className="repo-chip">{story.repo.split('/').slice(1).join('/')}</div>}
+
+      {(parent || subCount > 0) && (
+        <div className="hierarchy-chips">
+          {parent && <span className="hierarchy-chip">↳ Part of {parent.title}</span>}
+          {subCount > 0 && <span className="hierarchy-chip">{subCount} sub-{subCount === 1 ? 'story' : 'stories'}</span>}
+        </div>
+      )}
 
       {state && (
         <div className={`readiness readiness-${state}`} title={blockers.map((b) => b.title).join('\n')}>
@@ -90,11 +97,15 @@ function StoryCard({ story, allStories, showRepo, onOpen, onDelete, onStart, onS
           <button className="btn-stop-session" onClick={stop(onStop)}>
             ■ Stop
           </button>
-        ) : story.status === 'done' ? (
+        ) : status === 'done' ? (
           <button className="btn-accept" onClick={stop(onAccept)}>
             ✓ Accept
           </button>
-        ) : story.status !== 'accepted' ? (
+        ) : status === 'idea' ? (
+          <button className="btn-define" onClick={stop(onDefine)} title="Ideas can't be run. Mark it defined once it says enough for an agent to build.">
+            Mark defined
+          </button>
+        ) : status !== 'accepted' ? (
           <button
             className="btn-start-session"
             onClick={stop(onStart)}
@@ -103,7 +114,7 @@ function StoryCard({ story, allStories, showRepo, onOpen, onDelete, onStart, onS
               !story.repo ? 'Pick a repository first' : state === 'blocked' ? `Waiting on: ${blockers.map((b) => b.title).join(', ')}` : 'Run a Claude agent on this story'
             }
           >
-            ▶ {story.agentStatus ? 'Retry' : 'Start agent'}
+            ▶ {story.agentStatus ? 'Retry' : subCount ? `Run all ${subCount}` : 'Start agent'}
           </button>
         ) : (
           <span />

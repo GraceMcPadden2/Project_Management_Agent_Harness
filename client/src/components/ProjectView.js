@@ -1,9 +1,29 @@
 import React, { useState } from 'react';
 import KanbanBoard from './KanbanBoard';
 import ProjectSetup from './ProjectSetup';
+import StoryGraph from './StoryGraph';
+import { isGoal } from '../status';
 import './Projects.css';
 
-function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateStory, onDeleteProject, onUpdateProject, boardProps }) {
+const LAYOUT_KEY = 'harness.layout';
+
+const loadLayout = () => {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === 'board' ? 'board' : 'graph';
+  } catch {
+    return 'graph';
+  }
+};
+
+// `stories` holds this project's stories and goals.
+function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateStory, onDeleteProject, onUpdateProject, boardProps, graphProps }) {
+  const [layout, setLayout] = useState(loadLayout);
+  const chooseLayout = (next) => {
+    setLayout(next);
+    try {
+      localStorage.setItem(LAYOUT_KEY, next);
+    } catch {}
+  };
   // One panel under the header: null (closed), 'goals' (read) or 'edit'. Each button toggles its own mode.
   const [panel, setPanel] = useState(null);
   const [draft, setDraft] = useState(null);
@@ -114,7 +134,7 @@ function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateS
 
       {inSetup ? (
         <div className="panel">
-          <ProjectSetup project={project} canCancel={stories.length > 0} onPlan={onPlan} onSetStage={onSetStage} onAccept={onAccept} />
+          <ProjectSetup project={project} canCancel={stories.some((s) => !isGoal(s))} onPlan={onPlan} onSetStage={onSetStage} onAccept={onAccept} />
         </div>
       ) : (
         <>
@@ -147,7 +167,29 @@ function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateS
               </div>
             </div>
           )}
-          <KanbanBoard stories={stories} showRepo={false} {...boardProps} />
+          <div className="segmented layout-switch" role="group" aria-label="Layout">
+            <button className={layout === 'graph' ? 'on' : ''} aria-pressed={layout === 'graph'} onClick={() => chooseLayout('graph')}>
+              Graph
+            </button>
+            <button className={layout === 'board' ? 'on' : ''} aria-pressed={layout === 'board'} onClick={() => chooseLayout('board')}>
+              Board
+            </button>
+          </div>
+          {layout === 'graph' ? (
+            <StoryGraph
+              project={project}
+              items={stories}
+              allStories={boardProps.allStories}
+              onOpen={boardProps.onOpen}
+              onDelete={boardProps.onDelete}
+              onStart={boardProps.onStart}
+              onStop={boardProps.onStop}
+              onAccept={boardProps.onAccept}
+              {...graphProps}
+            />
+          ) : (
+            <KanbanBoard stories={stories} showRepo={false} {...boardProps} />
+          )}
         </>
       )}
     </div>

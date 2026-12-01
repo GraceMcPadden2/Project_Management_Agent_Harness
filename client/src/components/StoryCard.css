@@ -143,6 +143,41 @@
   margin-right: auto;
 }
 
+.btn-define {
+  padding: 0.375rem 0.75rem;
+  background: transparent;
+  border: 1px dashed #94a3b8;
+  color: #cbd5e1;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.btn-define:hover {
+  border-style: solid;
+  color: #e2e8f0;
+}
+
+.hierarchy-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
+}
+
+.hierarchy-chip {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  font-size: 0.7rem;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .accepted-note {
   color: #c084fc;
   font-weight: 600;
@@ -612,7 +647,13 @@
   cursor: pointer;
 }
 
-.dep-title:hover {
+.dep-title.is-goal {
+  color: #17a398;
+  font-weight: 600;
+  cursor: default;
+}
+
+.dep-title:not(.is-goal):hover {
   color: #93c5fd;
   text-decoration: underline;
 }

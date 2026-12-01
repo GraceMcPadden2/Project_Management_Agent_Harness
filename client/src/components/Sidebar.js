@@ -1,4 +1,5 @@
 import React from 'react';
+import { leafStories, statusOf } from '../status';
 import './Projects.css';
 
 function projectStatus(project, stories) {
@@ -7,8 +8,8 @@ function projectStatus(project, stories) {
   if (project.planningError) return 'Needs attention';
   if (project.stage === 'questions') return 'Answer questions';
   if (project.stage === 'stories') return 'Review stories';
-  const mine = stories.filter((s) => s.projectId === project.id);
-  const done = mine.filter((s) => ['done', 'accepted'].includes(s.status)).length;
+  const mine = leafStories(stories.filter((s) => s.projectId === project.id));
+  const done = mine.filter((s) => ['done', 'accepted'].includes(statusOf(s))).length;
   return `${done}/${mine.length} done`;
 }
 

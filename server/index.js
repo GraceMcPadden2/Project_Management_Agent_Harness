@@ -125,6 +125,9 @@ function validateChange(id, changes) {
     const parent = all.find((s) => s.id === changes.parentId);
     if (!parent) return 'Unknown parent story';
     if (isGoal(parent) || isGoal(next)) return 'Goals cannot have sub-stories or be one';
+    if (parent.id === next.id || new StoryGraph(all).descendantsOf(next.id).some((d) => d.id === parent.id)) {
+      return "A story can't go inside itself or one of its own sub-stories";
+    }
     if ((parent.projectId || null) !== (next.projectId || null)) return 'A sub-story must be in the same project as its parent';
   }
 
