@@ -55,7 +55,7 @@
 
 .repo-select:focus {
   outline: none;
-  border-color: #3b82f6;
+  border-color: #17a398;
 }
 
 .banner-error {
@@ -123,7 +123,7 @@
 
 .btn-new-story {
   padding: 0.6rem 1.1rem;
-  background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
+  background: linear-gradient(135deg, #17a398 0%, #15928a 100%);
   color: white;
   border: none;
   border-radius: 0.5rem;
@@ -133,7 +133,7 @@
 }
 
 .btn-new-story:hover {
-  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.3);
+  box-shadow: 0 6px 16px rgba(23, 163, 152, 0.3);
 }
 
 .new-story-modal {
@@ -174,7 +174,7 @@
 .input-title:focus,
 .input-description:focus {
   outline: none;
-  border-color: #3b82f6;
+  border-color: #17a398;
   background: rgba(15, 23, 42, 0.8);
 }
 
@@ -196,7 +196,7 @@
 
 .btn-primary {
   padding: 0.7rem 1.3rem;
-  background: #3b82f6;
+  background: #17a398;
   color: white;
   border: none;
   border-radius: 0.5rem;
@@ -207,7 +207,8 @@
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #2563eb;
+  background: #15928a;
+  box-shadow: 0 4px 12px rgba(23, 163, 152, 0.3);
 }
 
 .btn-primary:disabled {
