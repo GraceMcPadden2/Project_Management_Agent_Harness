@@ -6,7 +6,8 @@ const { v4: uuidv4 } = require('uuid');
 const { listRepos, createRepo, startAgent, stopAgent } = require('./agentRunner');
 const { authStatus, startLogin } = require('./githubAuth');
 const { generateQuestions, generateStories, inferDependencies, breakDownStory, planVersionStories } = require('./planner');
-const { fetchPrActivity, postPrComment } = require('./githubPr');
+const { fetchPrActivity, postPrComment, prMergeStatus, failedLogTail, mergePr } = require('./githubPr');
+const auto = require('./autoMode');
 const { StoryGraph, isGoal, newlyReady, goalsInOrder, linkVersionPlan, COMPUTED_FIELDS } = require('./graph');
 
 const app = express();
@@ -59,7 +60,11 @@ async function launch(story, feedback) {
   await startAgent({ ...story, ...context }, {
     feedback,
     log: (msg) => appendLog(story.id, msg),
-    update: (updates) => stories.update(story.id, updates),
+    update: (updates) => {
+      stories.update(story.id, updates);
+      // An agent finished, failed or stopped: auto mode decides what happens next.
+      if (updates.agentStatus && !ACTIVE.includes(updates.agentStatus) && story.projectId) setImmediate(() => autoTick(story.projectId));
+    },
   });
 }
 
@@ -303,9 +308,18 @@ app.post('/api/projects', async (req, res) => {
 app.patch('/api/projects/:id', (req, res) => {
   const { name, goals, questions, draftStories, stage } = req.body;
   const updates = Object.fromEntries(Object.entries({ name, goals, questions, draftStories, stage }).filter(([, v]) => v !== undefined));
+  if (typeof req.body.autoMode === 'boolean') {
+    updates.autoMode = req.body.autoMode;
+    updates.autoModeNote = req.body.autoMode ? null : 'Turned off. Agents already running will finish; nothing new starts.';
+  }
   const updated = projects.update(req.params.id, updates);
   if (!updated) return res.status(404).json({ error: 'Project not found' });
-  res.json(updated);
+  if (req.body.autoMode === true) {
+    // A fresh budget of retries and send-backs each time auto mode is turned on.
+    stories.save(stories.all().map((s) => (s.projectId === updated.id ? { ...s, autoSendBacks: 0, autoRetries: 0 } : s)));
+    autoTick(updated.id);
+  }
+  res.json(projects.find(updated.id));
 });
 
 app.delete('/api/projects/:id', (req, res) => {
@@ -504,6 +518,7 @@ setInterval(async () => {
   for (const s of stories.all()) {
     if (s.prLink && s.status !== 'accepted' && !ACTIVE.includes(s.agentStatus)) await syncStory(s.id);
   }
+  for (const p of projects.all()) if (p.autoMode) autoTick(p.id);
 }, SYNC_INTERVAL_MS);
 
 app.post('/api/stories/:id/sync', async (req, res) => {
@@ -537,6 +552,111 @@ app.delete('/api/stories/:id/comments/:commentId', (req, res) => {
   res.json(stories.update(story.id, { comments: (story.comments || []).filter((c) => c.id !== req.params.commentId) }));
 });
 
+// ---- Auto mode ----
+
+const reviewing = new Set(); // story ids whose PR auto mode is checking
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const CHECK_POLL_MS = 20 * 1000;
+const CHECK_WAIT_LIMIT_MS = 30 * 60 * 1000;
+
+function pauseAuto(projectId, note) {
+  projects.update(projectId, { autoMode: false, autoModeNote: note });
+}
+
+// Send a story back to its agent with what has to change.
+async function sendBack(story, feedback, why) {
+  stories.update(story.id, { status: 'in-progress', percentComplete: 0, completedAt: null, todos: [], autoSendBacks: (story.autoSendBacks || 0) + 1 });
+  appendLog(story.id, `↩️ Auto mode sent it back (${(story.autoSendBacks || 0) + 1} of ${auto.AUTO_MAX_SEND_BACKS}): ${why}`);
+  await launch(stories.find(story.id), feedback);
+}
+
+// The merge check: wait for CI, then merge and accept, or send the work back.
+async function reviewForMerge(id) {
+  if (reviewing.has(id)) return;
+  reviewing.add(id);
+  const startedAt = Date.now();
+  let story = stories.find(id);
+  try {
+    let waitingLogged = false;
+    for (;;) {
+      story = stories.find(id);
+      if (!story || story.status !== 'done' || !projects.find(story.projectId)?.autoMode) return;
+      const pr = await prMergeStatus(story.prLink);
+      const verdict = auto.mergeVerdict(pr);
+      if (verdict.action === 'wait') {
+        if (Date.now() - startedAt > CHECK_WAIT_LIMIT_MS) return pauseAuto(story.projectId, `Paused: checks on “${story.title}” were still running after 30 minutes.`);
+        if (!waitingLogged) appendLog(id, '⏳ Auto mode: waiting for CI checks before merging');
+        waitingLogged = true;
+        await sleep(CHECK_POLL_MS);
+        continue;
+      }
+      if (verdict.action === 'accept') return markAccepted(id, pr.mergedAt || new Date().toISOString(), '🎉 PR merged, story accepted');
+      if (verdict.action === 'merge') {
+        await mergePr(story.prLink);
+        appendLog(id, '🤖 Auto mode: no conflicts and checks passed, merged the PR');
+        return markAccepted(id, new Date().toISOString(), '✓ Accepted by auto mode');
+      }
+      if (verdict.action === 'pause') {
+        appendLog(id, `⏸ Auto mode paused: ${verdict.reason}`);
+        return pauseAuto(story.projectId, `Paused on “${story.title}”: ${verdict.reason}.`);
+      }
+      // sendBack
+      if ((story.autoSendBacks || 0) >= auto.AUTO_MAX_SEND_BACKS) {
+        appendLog(id, `⏸ Auto mode paused: ${verdict.reason}, even after ${auto.AUTO_MAX_SEND_BACKS} tries`);
+        return pauseAuto(story.projectId, `Paused on “${story.title}”: ${verdict.reason}, even after ${auto.AUTO_MAX_SEND_BACKS} tries. Have a look, then turn auto mode back on.`);
+      }
+      const logs = {};
+      for (const check of pr.failing.slice(0, 3)) {
+        const tail = await failedLogTail(check);
+        if (tail) logs[check.name] = tail;
+      }
+      return sendBack(story, auto.sendBackFeedback(verdict, pr, logs), verdict.reason);
+    }
+  } catch (error) {
+    if (story) {
+      appendLog(id, `⏸ Auto mode paused: ${error.message}`);
+      pauseAuto(story.projectId, `Paused on “${story.title}”: ${error.message}`);
+    }
+  } finally {
+    reviewing.delete(id);
+    if (story?.projectId) setImmediate(() => autoTick(story.projectId));
+  }
+}
+
+// One step of auto mode for a project: check finished work, retry crashed agents, start what's ready.
+function autoTick(projectId) {
+  const project = projects.find(projectId);
+  if (!project?.autoMode) return;
+  const all = stories.all();
+  const mine = all.filter((s) => s.projectId === projectId && !isGoal(s));
+
+  for (const s of mine) {
+    if (s.status === 'done' && s.prLink && !ACTIVE.includes(s.agentStatus)) reviewForMerge(s.id);
+  }
+
+  for (const s of mine.filter((x) => ['failed', 'interrupted'].includes(x.agentStatus) && x.status !== 'done')) {
+    if ((s.autoRetries || 0) >= auto.AUTO_MAX_RETRIES) {
+      return pauseAuto(projectId, `Paused: the agent for “${s.title}” failed ${auto.AUTO_MAX_RETRIES + 1} times. Check its log, then turn auto mode back on.`);
+    }
+    stories.update(s.id, { autoRetries: (s.autoRetries || 0) + 1 });
+    appendLog(s.id, '🔁 Auto mode: retrying after the agent stopped');
+    launchQuietly(stories.find(s.id));
+  }
+
+  const graph = new StoryGraph(stories.all());
+  let slots = auto.AUTO_PARALLEL - auto.activeIn(graph.all, projectId).length;
+  for (const s of auto.readyToRun(graph, projectId)) {
+    if (slots <= 0) break;
+    slots -= 1;
+    appendLog(s.id, '🤖 Auto mode: starting agent');
+    launchQuietly(s);
+  }
+
+  const now = stories.all();
+  const busy = now.some((s) => s.projectId === projectId && (ACTIVE.includes(s.agentStatus) || reviewing.has(s.id) || s.planning));
+  if (!busy && !auto.readyToRun(new StoryGraph(now), projectId).length) pauseAuto(projectId, auto.idleReason(new StoryGraph(now), projectId).note);
+}
+
 app.post('/api/stories/:id/accept', async (req, res) => {
   const story = stories.find(req.params.id);
   if (!story) return res.status(404).json({ error: 'Story not found' });
@@ -548,4 +668,5 @@ app.post('/api/stories/:id/accept', async (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Harness server running on http://localhost:${PORT}`);
+  for (const p of projects.all()) if (p.autoMode) autoTick(p.id); // pick up where it left off after a restart
 });

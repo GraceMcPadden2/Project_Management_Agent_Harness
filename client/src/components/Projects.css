@@ -469,3 +469,93 @@
   background: rgba(23, 163, 152, 0.15);
   border-radius: 0.375rem;
 }
+
+/* Auto mode */
+.auto-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.9rem;
+  background: #111a21;
+  border: 1px solid #253442;
+  border-radius: 10px;
+}
+
+.auto-mode-bar.is-on {
+  border-color: rgba(23, 163, 152, 0.55);
+  background: color-mix(in srgb, #17a398 8%, #111a21);
+}
+
+.auto-switch {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: #dde3e8;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auto-switch:focus-visible {
+  outline: 2px solid #17a398;
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.auto-switch-track {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: #253442;
+  transition: background 0.15s;
+}
+
+.auto-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  transition: transform 0.15s;
+}
+
+.auto-switch[aria-checked='true'] .auto-switch-track {
+  background: #17a398;
+}
+
+.auto-switch[aria-checked='true'] .auto-switch-thumb {
+  transform: translateX(16px);
+  background: #ffffff;
+}
+
+.auto-mode-status {
+  margin: 0;
+  color: #8b93a1;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.auto-mode-bar.is-on .auto-mode-status {
+  color: #dde3e8;
+}
+
+.auto-mode-status .pulse-dot {
+  margin: 0 0.5rem 0 0;
+  background: #17a398;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auto-switch-track,
+  .auto-switch-thumb {
+    transition: none;
+  }
+}

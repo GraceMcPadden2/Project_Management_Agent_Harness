@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import KanbanBoard from './KanbanBoard';
 import ProjectSetup from './ProjectSetup';
 import StoryGraph from './StoryGraph';
+import AutoModeBar from './AutoModeBar';
 import { isGoal } from '../status';
 import './Projects.css';
 
@@ -167,6 +168,7 @@ function ProjectView({ project, stories, onPlan, onSetStage, onAccept, onCreateS
               </div>
             </div>
           )}
+          <AutoModeBar project={project} stories={stories} onUpdateProject={onUpdateProject} />
           <div className="segmented layout-switch" role="group" aria-label="Layout">
             <button className={layout === 'graph' ? 'on' : ''} aria-pressed={layout === 'graph'} onClick={() => chooseLayout('graph')}>
               Graph
