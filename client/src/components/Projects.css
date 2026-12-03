@@ -45,9 +45,9 @@
 }
 
 .btn-new-project {
-  background: rgba(59, 130, 246, 0.15);
-  color: #93c5fd;
-  border: 1px solid rgba(59, 130, 246, 0.35);
+  background: rgba(23, 163, 152, 0.15);
+  color: #17a398;
+  border: 1px solid rgba(23, 163, 152, 0.35);
   border-radius: 0.375rem;
   padding: 0.25rem 0.6rem;
   font-size: 0.75rem;
@@ -94,8 +94,8 @@
 }
 
 .project-item.active {
-  background: rgba(59, 130, 246, 0.12);
-  border-color: rgba(59, 130, 246, 0.35);
+  background: rgba(23, 163, 152, 0.12);
+  border-color: rgba(23, 163, 152, 0.35);
 }
 
 .project-name {
@@ -114,8 +114,18 @@
 .all-stories {
   margin-top: auto;
   border-top: 1px solid rgba(226, 232, 240, 0.08);
-  border-radius: 0;
+  border-radius: 0.5rem;
   padding-top: 1rem;
+  margin-top: 1rem;
+  border-top: none;
+  padding: 0.6rem 0.75rem;
+  background: transparent;
+  border: 1px solid #1b2633;
+}
+
+.all-stories.active {
+  background: #111a21;
+  border-color: #1b2633;
 }
 
 @media (max-width: 860px) {
@@ -161,7 +171,7 @@
 }
 
 .repo-link {
-  color: #93c5fd;
+  color: #17a398;
   font-family: 'Monaco', 'Courier New', monospace;
   font-size: 0.8rem;
   text-decoration: none;
@@ -193,7 +203,7 @@
 }
 
 .goals-box strong {
-  color: #93c5fd;
+  color: #17a398;
   font-size: 0.8rem;
 }
 
@@ -277,7 +287,7 @@
 }
 
 .segmented button.on {
-  background: rgba(59, 130, 246, 0.25);
+  background: rgba(23, 163, 152, 0.25);
   color: #e2e8f0;
 }
 
@@ -310,8 +320,8 @@
   width: 1.6rem;
   height: 1.6rem;
   border-radius: 50%;
-  background: rgba(59, 130, 246, 0.2);
-  color: #93c5fd;
+  background: rgba(23, 163, 152, 0.2);
+  color: #17a398;
   font-size: 0.8rem;
 }
 
@@ -339,7 +349,7 @@
 .brief {
   margin: 0;
   padding: 0.9rem 1rem;
-  border-left: 3px solid #3b82f6;
+  border-left: 3px solid #17a398;
   background: rgba(15, 23, 42, 0.5);
   border-radius: 0.375rem;
   color: #cbd5e1;
@@ -426,8 +436,8 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  border: 3px solid rgba(59, 130, 246, 0.2);
-  border-top-color: #3b82f6;
+  border: 3px solid rgba(23, 163, 152, 0.2);
+  border-top-color: #17a398;
   animation: spin 0.9s linear infinite;
 }
 
@@ -452,4 +462,10 @@
 
 .goals-edit {
   gap: 0.9rem;
+}
+
+.project-actions .btn-link.active {
+  color: #e2e8f0;
+  background: rgba(23, 163, 152, 0.15);
+  border-radius: 0.375rem;
 }

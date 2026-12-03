@@ -5,7 +5,10 @@ import StoryDetail from './components/StoryDetail';
 import Sidebar from './components/Sidebar';
 import NewProject from './components/NewProject';
 import ProjectView from './components/ProjectView';
+import { childrenOf, isGoal } from './status';
 import './App.css';
+
+const countInside = (id, all) => childrenOf(id, all).reduce((n, c) => n + 1 + countInside(c.id, all), 0);
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001/api';
 const VIEW_KEY = 'harness.view';
@@ -119,14 +122,21 @@ function App() {
     selectView('all');
   };
 
+  // Returns false when the person cancels, so callers can keep their selection.
   const deleteStory = async (id) => {
     const story = stories.find((s) => s.id === id);
-    if (!window.confirm(`Delete "${story?.title}"?`)) return;
+    const inside = countInside(id, stories);
+    const what = isGoal(story) ? `goal "${story.title}"` : `"${story?.title}"${inside ? ` and the ${inside} sub-stories inside it` : ''}`;
+    if (!window.confirm(`Delete ${what}?`)) return false;
     if (openStoryId === id) setOpenStoryId(null);
     await request(() => axios.delete(`${API_URL}/stories/${id}`), 'Failed to delete story');
+    return true;
   };
 
   const callAgent = (id, action, body) => request(() => axios.post(`${API_URL}/stories/${id}/${action}`, body), `Failed to ${action}`);
+
+  const storyUrl = (id) => `${API_URL}/stories/${id}`;
+  const updateStory = (id, updates) => request(() => axios.patch(storyUrl(id), updates), 'Could not update story');
 
   const boardProps = {
     onOpen: setOpenStoryId,
@@ -134,10 +144,17 @@ function App() {
     onStart: (id) => callAgent(id, 'start-session'),
     onStop: (id) => callAgent(id, 'stop-session'),
     onAccept: (id) => callAgent(id, 'accept'),
+    onDefine: (id) => updateStory(id, { status: 'backlog' }),
     allStories: stories,
   };
 
-  const storyUrl = (id) => `${API_URL}/stories/${id}`;
+  const graphProps = {
+    onCreate: (body) => request(() => axios.post(`${API_URL}/stories`, body), 'Could not add it'),
+    onUpdate: updateStory,
+    onPlan: (id, body) => request(() => axios.post(`${storyUrl(id)}/plan`, body), 'Claude could not start planning'),
+  };
+
+  const workStories = stories.filter((s) => !isGoal(s));
 
   if (loading) {
     return <div className="app-loading">Loading Harness...</div>;
@@ -149,7 +166,7 @@ function App() {
 
   return (
     <div className="app app-shell">
-      <Sidebar projects={projects} stories={stories} view={effectiveView} onSelect={selectView} githubUser={githubUser} onSignIn={startLogin} />
+      <Sidebar projects={projects} stories={workStories} view={effectiveView} onSelect={selectView} githubUser={githubUser} onSignIn={startLogin} />
 
       <main className="app-main">
         {reposError && <div className="banner-error inline">{reposError}</div>}
@@ -162,6 +179,7 @@ function App() {
             project={project}
             stories={stories.filter((s) => s.projectId === project.id)}
             boardProps={boardProps}
+            graphProps={graphProps}
             onDeleteProject={() => deleteProject(project)}
             onUpdateProject={(updates) => request(() => axios.patch(`${API_URL}/projects/${project.id}`, updates), 'Could not update project')}
             onPlan={(kind, questions) =>

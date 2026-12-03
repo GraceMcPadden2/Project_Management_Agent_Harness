@@ -100,19 +100,40 @@ async function createRepo({ name, description, isPrivate }) {
   return `${GITHUB_HOST}/${match[1]}`;
 }
 
+const firstLine = (text) => (text || '').trim().split('\n')[0].slice(0, 200);
+
+function checklist(subStories, depth = 0) {
+  return subStories.flatMap((s) => [
+    `${'  '.repeat(depth)}- [${s.status === 'accepted' ? 'x' : ' '}] ${s.title}${s.description ? `: ${firstLine(s.description)}` : ''}${s.status === 'accepted' ? ' (already accepted)' : ''}`,
+    ...checklist(s.children, depth + 1),
+  ]);
+}
+
+// Context goes from the widest view to the task itself: project goal, the milestone this task
+// leads to, the stories it is part of, then the task and any sub-stories it covers.
 function buildPrompt(story, feedback) {
-  const lines = [
-    `You are working on this task in the current git repository:`,
-    ``,
-    `# ${story.title}`,
-    story.description || '',
-    ``,
-  ];
-  if (story.dependencies?.length) {
+  const lines = [`You are working on a task in the current git repository. Here is where it fits:`, ``];
+  if (story.projectGoal) lines.push(`## Project goal`, story.projectGoal, ``);
+  if (story.immediateGoal) {
+    lines.push(`## Immediate goal: ${story.immediateGoal.title}`);
+    if (story.immediateGoal.description) lines.push(story.immediateGoal.description);
+    lines.push(`This task is one of the steps toward that milestone.`, ``);
+  }
+  if (story.parents?.length) {
+    lines.push(`## Part of`, ...story.parents.map((p, i) => `${'  '.repeat(i)}- ${p.title}${p.description ? `: ${firstLine(p.description)}` : ''}`), ``);
+  }
+  lines.push(`# Your task: ${story.title}`, story.description || '', ``);
+  if (story.subStories?.length) {
+    lines.push(`## Sub-stories`, `Complete every unchecked sub-story in this run, as one pull request. Use them as your plan:`, ...checklist(story.subStories), ``);
+  }
+  const dependencies = (story.dependencies || []).filter((d) => d.kind !== 'goal');
+  const milestones = (story.dependencies || []).filter((d) => d.kind === 'goal');
+  if (dependencies.length || milestones.length) {
     lines.push(
       `## Builds on`,
-      `This task depends on earlier stories. Their work should already be on the base branch if their PRs were merged:`,
-      ...story.dependencies.map((d) => `- ${d.title}${d.prLink ? ` (${d.prLink}${d.prState === 'MERGED' ? ', merged' : ', not merged yet'})` : ''}`),
+      `This task depends on earlier work. It should already be on the base branch if its PRs were merged:`,
+      ...milestones.map((g) => `- Everything in milestone ${g.title}`),
+      ...dependencies.map((d) => `- ${d.title}${d.prLink ? ` (${d.prLink}${d.prState === 'MERGED' ? ', merged' : ', not merged yet'})` : ''}`),
       ``
     );
   }
@@ -257,4 +278,4 @@ function stopAgent(id) {
   return true;
 }
 
-module.exports = { listRepos, createRepo, ensureClone, startAgent, stopAgent, run, CLAUDE_BIN };
+module.exports = { listRepos, createRepo, ensureClone, startAgent, stopAgent, run, buildPrompt, CLAUDE_BIN };

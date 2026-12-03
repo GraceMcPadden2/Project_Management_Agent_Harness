@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { blockersOf, isAgentActive, progressColor, progressOf, readiness, statusLabel } from './StoryCard';
+import { childrenOf, isGoal, isSatisfied, statusMeta, statusOf } from '../status';
 import './StoryCard.css';
 
 const REVIEW_LABELS = { APPROVED: 'approved', CHANGES_REQUESTED: 'requested changes', COMMENTED: 'reviewed', DISMISSED: 'review dismissed' };
@@ -25,25 +26,44 @@ function reaches(fromId, targetId, all, seen = new Set()) {
   return (story?.dependsOn || []).some((id) => reaches(id, targetId, all, seen));
 }
 
+// Ids of every story above and below `story`; it can't depend on any of them.
+function family(story, all) {
+  const ids = new Set();
+  for (let cur = story; cur?.parentId; cur = all.find((s) => s.id === cur.parentId)) ids.add(cur.parentId);
+  const stack = [story.id];
+  while (stack.length) {
+    for (const c of childrenOf(stack.pop(), all)) {
+      ids.add(c.id);
+      stack.push(c.id);
+    }
+  }
+  return ids;
+}
+
 function Dependencies({ story, allStories, onUpdate, onOpenStory }) {
   const dependsOn = story.dependsOn || [];
   const deps = dependsOn.map((id) => allStories.find((s) => s.id === id)).filter(Boolean);
   const dependents = allStories.filter((s) => s.dependsOn?.includes(story.id));
+  const related = family(story, allStories);
   const candidates = allStories.filter(
     (s) =>
       s.id !== story.id &&
       !dependsOn.includes(s.id) &&
+      !related.has(s.id) &&
       (story.projectId ? s.projectId === story.projectId : s.repo === story.repo) &&
       !reaches(s.id, story.id, allStories)
   );
-  const state = readiness(story, allStories);
-  const notStarted = story.status === 'backlog' && !story.agentStatus;
+  const state = readiness(story);
+  const notStarted = ['idea', 'backlog'].includes(statusOf(story)) && !story.agentStatus;
 
-  const storyLink = (s) => (
-    <button className="dep-title" onClick={() => onOpenStory(s.id)}>
-      {s.title}
-    </button>
-  );
+  const storyLink = (s) =>
+    isGoal(s) ? (
+      <span className="dep-title is-goal">◆ Goal {s.title}</span>
+    ) : (
+      <button className="dep-title" onClick={() => onOpenStory(s.id)}>
+        {s.title}
+      </button>
+    );
 
   return (
     <div className="detail-section">
@@ -54,10 +74,10 @@ function Dependencies({ story, allStories, onUpdate, onOpenStory }) {
         <ul className="dep-list">
           {deps.map((d) => (
             <li key={d.id}>
-              <span className={`dep-status dep-${d.status}`}>{d.status === 'accepted' ? '✓' : '○'}</span>
+              <span className={`dep-status ${isSatisfied(d) ? 'dep-accepted' : ''}`}>{isSatisfied(d) ? '✓' : '○'}</span>
               {storyLink(d)}
               <span className="dep-meta">
-                {d.status === 'accepted' && d.prLink && d.prState !== 'MERGED' ? 'accepted · PR not merged' : statusLabel(d)}
+                {statusOf(d) === 'accepted' && d.prLink && d.prState !== 'MERGED' ? 'accepted · PR not merged' : statusLabel(d)}
               </span>
               {notStarted && (
                 <button className="btn-delete small" title="Remove dependency" onClick={() => onUpdate({ dependsOn: dependsOn.filter((id) => id !== d.id) })}>
@@ -73,7 +93,7 @@ function Dependencies({ story, allStories, onUpdate, onOpenStory }) {
           <option value="">+ Add a story this one needs…</option>
           {candidates.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.title}
+              {isGoal(s) ? `◆ Goal ${s.title}` : s.title}
             </option>
           ))}
         </select>
@@ -85,6 +105,9 @@ function Dependencies({ story, allStories, onUpdate, onOpenStory }) {
         </label>
       )}
       {state === 'ready' && <p className="readiness readiness-ready">✓ Ready. Every dependency is accepted.</p>}
+      {state === 'blocked' && deps.every(isSatisfied) && (
+        <p className="readiness readiness-blocked">🔒 Its own dependencies are done, but a story it's part of is still waiting.</p>
+      )}
       {dependents.length > 0 && (
         <p className="dep-unblocks">
           Unblocks:{' '}
@@ -95,6 +118,47 @@ function Dependencies({ story, allStories, onUpdate, onOpenStory }) {
             </React.Fragment>
           ))}
         </p>
+      )}
+    </div>
+  );
+}
+
+// Where this story sits: the story it's part of, its sub-stories, and the goal it leads to.
+function Plan({ story, allStories, onOpenStory }) {
+  const parent = story.parentId && allStories.find((s) => s.id === story.parentId);
+  const subs = childrenOf(story.id, allStories);
+  const goal = story.immediateGoalId && allStories.find((s) => s.id === story.immediateGoalId);
+  if (!parent && !subs.length && !goal) return null;
+  return (
+    <div className="detail-section">
+      <strong>Plan</strong>
+      {goal && (
+        <p>
+          Leads to <span className="dep-title is-goal">◆ Goal {goal.title}</span>
+        </p>
+      )}
+      {parent && (
+        <p>
+          Part of{' '}
+          <button className="dep-title" onClick={() => onOpenStory(parent.id)}>
+            {parent.title}
+          </button>
+        </p>
+      )}
+      {subs.length > 0 && (
+        <ul className="dep-list">
+          {subs.map((s) => (
+            <li key={s.id}>
+              <span className="dep-status" style={{ color: statusMeta(s).color }}>
+                {isSatisfied(s) ? '✓' : '○'}
+              </span>
+              <button className="dep-title" onClick={() => onOpenStory(s.id)}>
+                {s.title}
+              </button>
+              <span className="dep-meta">{statusLabel(s)}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -111,8 +175,10 @@ function StoryDetail({ story, allStories, onClose, onStart, onStop, onRequestCha
   const active = isAgentActive(story);
   const logCount = story.logs?.length || 0;
   const thread = [...(story.comments || []), ...(story.githubComments || [])].sort((a, b) => a.t.localeCompare(b.t));
-  const canRequestChanges = !active && story.branch && story.status !== 'accepted';
-  const blockers = readiness(story, allStories) === 'blocked' ? blockersOf(story, allStories) : [];
+  const status = statusOf(story);
+  const subCount = childrenOf(story.id, allStories).length;
+  const canRequestChanges = !active && story.branch && status !== 'accepted';
+  const blockers = readiness(story) === 'blocked' ? blockersOf(story, allStories) : [];
 
   useEffect(() => {
     const el = logsRef.current;
@@ -221,7 +287,7 @@ function StoryDetail({ story, allStories, onClose, onStart, onStop, onRequestCha
             <div className="detail-section">
               <strong>Status</strong>
               <p>
-                {story.agentStatus || story.status === 'accepted' ? statusLabel(story) : 'Not started'}
+                {story.agentStatus || !['idea', 'backlog'].includes(status) ? statusLabel(story) : `${statusLabel(story)} · not started`}
                 {active && <span className="pulse-dot" />}
               </p>
             </div>
@@ -240,6 +306,8 @@ function StoryDetail({ story, allStories, onClose, onStart, onStop, onRequestCha
               </div>
             )}
           </div>
+
+          <Plan story={story} allStories={allStories} onOpenStory={onOpenStory} />
 
           <Dependencies story={story} allStories={allStories} onUpdate={onUpdate} onOpenStory={onOpenStory} />
 
@@ -360,12 +428,12 @@ function StoryDetail({ story, allStories, onClose, onStart, onStop, onRequestCha
                   onChange={(e) => setFeedback(e.target.value)}
                 />
                 <div className="feedback-buttons">
-                  {story.status !== 'done' && (
+                  {status !== 'done' && (
                     <button className="btn-secondary" onClick={() => onStart()}>
                       Retry as-is
                     </button>
                   )}
-                  {story.status === 'done' && (
+                  {status === 'done' && (
                     <button className="btn-accept large" onClick={onAccept}>
                       ✓ Accept story
                     </button>
@@ -375,10 +443,21 @@ function StoryDetail({ story, allStories, onClose, onStart, onStop, onRequestCha
                   </button>
                 </div>
               </div>
-            ) : story.status === 'accepted' ? (
+            ) : status === 'accepted' ? (
               <span className="accepted-note">
                 ✓ Accepted {story.acceptedAt ? new Date(story.acceptedAt).toLocaleDateString() : ''}
               </span>
+            ) : status === 'done' ? (
+              <button className="btn-accept large" onClick={onAccept}>
+                ✓ Accept{subCount ? ` with its ${subCount} sub-stories` : ''}
+              </button>
+            ) : status === 'idea' ? (
+              <div className="blocked-actions">
+                <span className="field-hint">Ideas can't be run yet. Mark it defined once it says enough for an agent to build.</span>
+                <button className="btn-primary" onClick={() => onUpdate({ status: 'backlog' })}>
+                  Mark defined
+                </button>
+              </div>
             ) : blockers.length ? (
               <div className="blocked-actions">
                 <span className="field-hint">Waiting on {blockers.map((b) => `“${b.title}”`).join(', ')}.</span>
@@ -388,7 +467,7 @@ function StoryDetail({ story, allStories, onClose, onStart, onStop, onRequestCha
               </div>
             ) : (
               <button className="btn-start-session" onClick={() => onStart()} disabled={!story.repo}>
-                ▶ Start agent
+                ▶ {subCount ? `Start agent on this and its ${subCount} sub-stories` : 'Start agent'}
               </button>
             )}
           </div>

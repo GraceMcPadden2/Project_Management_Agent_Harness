@@ -1,24 +1,25 @@
 .kanban-column {
   display: flex;
   flex-direction: column;
-  background: rgba(30, 41, 59, 0.5);
-  border: 1px solid rgba(226, 232, 240, 0.1);
-  border-radius: 1rem;
+  background: #111a21;
+  border: 1px solid #1b2633;
+  border-radius: 10px;
   overflow: hidden;
 }
 
 .column-header {
-  padding: 1.5rem;
+  padding: 20px;
   border-top: 3px solid;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: rgba(15, 23, 42, 0.5);
+  background: #0a0f13;
 }
 
 .column-header h2 {
-  font-size: 1.125rem;
+  font-size: 14px;
   font-weight: 600;
+  color: #dde3e8;
 }
 
 .story-count {
